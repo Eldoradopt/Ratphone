@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
     <background android:drawable="@drawable/ratpad_background"/>
-    <foreground android:drawable="@mipmap/layer"/>
-    <monochrome android:drawable="@mipmap/layer"/>
+    <foreground android:drawable="@mipmap/ratpad_foreground"/>
+    <monochrome android:drawable="@mipmap/ratpad_foreground"/>
 </adaptive-icon>

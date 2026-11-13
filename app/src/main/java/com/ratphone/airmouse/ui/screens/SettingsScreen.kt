@@ -1,10 +1,13 @@
 package com.ratphone.airmouse.ui.screens
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontWeight
@@ -21,6 +24,8 @@ fun SettingsScreen(
     onDeadZoneChange: (Float) -> Unit,
     smoothing: Float,
     onSmoothingChange: (Float) -> Unit,
+    laserColor: String = "#FF0000",
+    onLaserColorChange: (String) -> Unit = {},
     onReset: () -> Unit
 ) {
     Column(
@@ -113,6 +118,47 @@ fun SettingsScreen(
                     valueRange = 0.5f..0.95f,
                     steps = 45
                 )
+            }
+        }
+
+        Card(
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.laser_color),
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val colors = listOf(
+                        "#FF0000" to stringResource(R.string.laser_color_red),
+                        "#00FF00" to stringResource(R.string.laser_color_green),
+                        "#0000FF" to stringResource(R.string.laser_color_blue),
+                        "#FFFF00" to stringResource(R.string.laser_color_yellow)
+                    )
+                    colors.forEach { (hex, name) ->
+                        Button(
+                            onClick = { onLaserColorChange(hex) },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(8.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (laserColor == hex) {
+                                    Color(android.graphics.Color.parseColor(hex))
+                                } else {
+                                    Color(android.graphics.Color.parseColor(hex)).copy(alpha = 0.5f)
+                                }
+                            )
+                        ) {
+                            Text(name, fontSize = 12.sp)
+                        }
+                    }
+                }
             }
         }
 

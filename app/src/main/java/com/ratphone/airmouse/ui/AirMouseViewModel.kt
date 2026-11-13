@@ -50,6 +50,9 @@ class AirMouseViewModel : ViewModel() {
     private val _laserEnabled = MutableStateFlow(false)
     val laserEnabled: StateFlow<Boolean> = _laserEnabled
 
+    private val _laserColor = MutableStateFlow("#FF0000")
+    val laserColor: StateFlow<String> = _laserColor
+
     private var sensorJob: Job? = null
 
     fun initializeNetwork(context: Context) {
@@ -62,6 +65,7 @@ class AirMouseViewModel : ViewModel() {
         _updateRate.value = preferencesManager?.updateRate ?: 30
         _deadZone.value = preferencesManager?.deadZone ?: 0.5f
         _smoothing.value = preferencesManager?.smoothing ?: 0.8f
+        _laserColor.value = preferencesManager?.laserColor ?: "#FF0000"
 
         // Aplicar ao sensor manager
         sensorManager?.setDeadZone(_deadZone.value)
@@ -88,9 +92,36 @@ class AirMouseViewModel : ViewModel() {
         _laserEnabled.value = !_laserEnabled.value
         viewModelScope.launch(Dispatchers.IO) {
             if (_laserEnabled.value) {
-                networkManager?.sendCommand("lon")
+                // Enviar comando JSON para ativar laser com cor
+                val jsonCmd = mapOf(
+                    "type" to "laser",
+                    "action" to "enable",
+                    "color" to _laserColor.value,
+                    "length" to 100
+                )
+                networkManager?.sendJsonCommand(jsonCmd)
             } else {
-                networkManager?.sendCommand("loff")
+                // Enviar comando JSON para desativar laser
+                val jsonCmd = mapOf(
+                    "type" to "laser",
+                    "action" to "disable"
+                )
+                networkManager?.sendJsonCommand(jsonCmd)
+            }
+        }
+    }
+
+    fun setLaserColor(color: String) {
+        _laserColor.value = color
+        preferencesManager?.laserColor = color
+        // Enviar cor para o servidor se laser estiver ativado
+        if (_laserEnabled.value) {
+            viewModelScope.launch(Dispatchers.IO) {
+                val jsonCmd = mapOf(
+                    "type" to "laser_color",
+                    "color" to color
+                )
+                networkManager?.sendJsonCommand(jsonCmd)
             }
         }
     }

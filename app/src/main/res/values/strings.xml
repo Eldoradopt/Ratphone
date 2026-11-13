@@ -21,4 +21,12 @@
     <string name="mode_settings">Definições</string>
     <string name="laser_enabled">Laser Ativado</string>
     <string name="laser_disabled">Laser Desativado</string>
+    <string name="laser_color">Cor do Laser</string>
+    <string name="laser_color_red">Vermelho</string>
+    <string name="laser_color_green">Verde</string>
+    <string name="laser_color_blue">Azul</string>
+    <string name="laser_color_yellow">Amarelo</string>
+    <string name="laser_color_cyan">Ciano</string>
+    <string name="laser_color_magenta">Magenta</string>
+    <string name="laser_color_white">Branco</string>
 </resources>

@@ -12,6 +12,7 @@ class PreferencesManager(context: Context) {
         private const val KEY_DEAD_ZONE = "dead_zone"
         private const val KEY_SMOOTHING = "smoothing"
         private const val KEY_THEME = "theme"
+        private const val KEY_LASER_COLOR = "laser_color"
 
         // Valores padrão
         const val DEFAULT_SENSITIVITY = 1.0f
@@ -19,6 +20,7 @@ class PreferencesManager(context: Context) {
         const val DEFAULT_DEAD_ZONE = 0.5f
         const val DEFAULT_SMOOTHING = 0.8f
         const val DEFAULT_THEME = "system"
+        const val DEFAULT_LASER_COLOR = "#FF0000"  // Vermelho
     }
 
     var sensitivity: Float
@@ -41,6 +43,10 @@ class PreferencesManager(context: Context) {
         get() = prefs.getString(KEY_THEME, DEFAULT_THEME) ?: DEFAULT_THEME
         set(value) = prefs.edit().putString(KEY_THEME, value).apply()
 
+    var laserColor: String
+        get() = prefs.getString(KEY_LASER_COLOR, DEFAULT_LASER_COLOR) ?: DEFAULT_LASER_COLOR
+        set(value) = prefs.edit().putString(KEY_LASER_COLOR, value).apply()
+
     fun resetToDefaults() {
         prefs.edit()
             .putFloat(KEY_SENSITIVITY, DEFAULT_SENSITIVITY)
@@ -48,6 +54,7 @@ class PreferencesManager(context: Context) {
             .putFloat(KEY_DEAD_ZONE, DEFAULT_DEAD_ZONE)
             .putFloat(KEY_SMOOTHING, DEFAULT_SMOOTHING)
             .putString(KEY_THEME, DEFAULT_THEME)
+            .putString(KEY_LASER_COLOR, DEFAULT_LASER_COLOR)
             .apply()
     }
 }

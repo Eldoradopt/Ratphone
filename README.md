@@ -51,27 +51,36 @@ Uma app Android que transforma o seu telemóvel num Air Mouse com múltiplos mod
 
 ## 🚀 Instalação
 
-### App Android
+### Para Usuários Finais (Recomendado)
 
+Baixe o pacote `Ratphone-v1.0.zip` que contém:
+- `RatphoneServer.exe` - Servidor Windows (não requer Python)
+- `install.bat` - Instalador automático
+- `APK/Ratphone-v1.0.apk` - App Android
+- `README_INSTALL.md` - Instruções detalhadas
+
+#### No PC (Windows)
+1. Extraia o arquivo `RatphoneServer.zip`
+2. Execute `install.bat` (instalação automática) ou `RatphoneServer.exe` (manual)
+3. A interface gráfica abrirá - clique em "Iniciar Servidor"
+
+#### No Telefone (Android)
+1. Instale o APK `Ratphone-v1.0.apk`
+2. Conecte-se à mesma rede Wi-Fi do PC
+3. Abra a app e conecte usando o IP mostrado no PC
+
+Para instruções detalhadas, veja [pc_server/README_INSTALL.md](pc_server/README_INSTALL.md).
+
+### Para Desenvolvedores
+
+#### App Android
 1. Abra o projeto no Android Studio
-2. Sincronize o Gradle (Sync Project with Gradle Files)
-3. Compile e instale no seu dispositivo Android (mínimo API 26 / Android 7.0)
-4. Não requer permissões especiais (apenas rede Wi-Fi)
+2. Sincronize o Gradle
+3. Compile e instale (mínimo API 26)
 
-### Servidor PC
-
-Veja [pc_server/README.md](pc_server/README.md) para instruções detalhadas.
-
-1. Instale as dependências Python:
-```bash
-cd pc_server
-pip install -r requirements.txt
-```
-
-2. Execute o servidor:
-```bash
-python server.py
-```
+#### Servidor PC
+1. Instale dependências: `cd pc_server && pip install -r requirements.txt`
+2. Execute: `python server.py` ou `python gui.py` (interface gráfica)
 
 ## 📖 Utilização
 

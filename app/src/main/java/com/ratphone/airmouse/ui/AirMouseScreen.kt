@@ -35,6 +35,7 @@ fun AirMouseScreen(viewModel: AirMouseViewModel) {
     val isConnected by viewModel.isConnected.collectAsStateWithLifecycle()
     val currentMode by viewModel.currentMode.collectAsStateWithLifecycle()
     val laserEnabled by viewModel.laserEnabled.collectAsStateWithLifecycle()
+    val laserColor by viewModel.laserColor.collectAsStateWithLifecycle()
 
     var selectedTab by remember { mutableStateOf(0) }
     var serverIp by remember { mutableStateOf("") }
@@ -157,6 +158,8 @@ fun AirMouseScreen(viewModel: AirMouseViewModel) {
                 onDeadZoneChange = { viewModel.setDeadZone(it) },
                 smoothing = smoothing,
                 onSmoothingChange = { viewModel.setSmoothing(it) },
+                laserColor = laserColor,
+                onLaserColorChange = { viewModel.setLaserColor(it) },
                 onReset = { viewModel.resetToDefaults() }
             )
         }
