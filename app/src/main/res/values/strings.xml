@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Ratphone - Air Mouse</string>
+    <string name="disconnected">Desconectado</string>
+    <string name="connected">Conectado a %s</string>
+    <string name="motion_control">Controlo de Movimento</string>
+    <string name="motion_control_active">Controlo de Movimento Ativo</string>
+    <string name="sensitivity">Sensibilidade</string>
+    <string name="left_click">Clique Esquerdo</string>
+    <string name="right_click">Clique Direito</string>
+    <string name="recenter">Recentrar</string>
+    <string name="connecting">A conectar…</string>
+    <string name="connect">Conectar</string>
+    <string name="error">Erro</string>
+    <string name="accelerometer_data">Acelerómetro</string>
+    <string name="initializing">A inicializar…</string>
+    <string name="disconnect">Desconectar</string>
+    <string name="mode_rat">Rato</string>
+    <string name="mode_pointer">Poteiro</string>
+    <string name="mode_touchpad">Touchpad</string>
+    <string name="mode_settings">Definições</string>
+    <string name="laser_enabled">Laser Ativado</string>
+    <string name="laser_disabled">Laser Desativado</string>
+</resources>
