@@ -1,12 +1,24 @@
-# Servidor PC Air Mouse (Wi-Fi)
+# Servidor PC Air Mouse (Wi-Fi) v2.0
 
-Este é o servidor Python que funciona no seu PC e recebe comandos TCP/IP da app Android para controlar o cursor do rato.
+Este é o servidor de alta performance que funciona no seu PC e recebe comandos TCP/UDP da app Android para controlar o cursor do rato, apresentações e multimédia.
+
+## Novidades da Versão 2.0
+- **Motor C-Speed (SendInput via ctypes)**: Latência mínima sem atrasos artificiais ou sobrecarga do PyAutoGUI.
+- **Suporte Híbrido TCP + UDP**: Movimento contínuo via UDP sem buffer de espera e TCP com `TCP_NODELAY` ativado.
+- **Auto-Discovery LAN (UDP Beacon)**: O telemóvel descobre o PC na rede local automaticamente.
+- **Interface Gráfica Moderna**:
+  - Exibição de **QR Code embutido diretamente na janela**.
+  - Seleção inteligente de interface de rede (Wi-Fi vs Ethernet vs VPNs).
+  - Medidor de telemetria em tempo real (PPS - Pacotes por segundo e cliente conectado).
+  - **Minimização para a Bandeja do Sistema (System Tray)** via `pystray`.
+  - Executável limpo em segundo plano sem janela preta de terminal (`console=False`).
+- **Suporte a Múltiplos Monitores**: Coordenadas virtuais completas para posicionamento absoluto.
+- **Controlo de Apresentações e Multimédia**: Teclas F5/Esc/Slides e volume/mudo.
 
 ## Requisitos
 
-- Python 3.7 ou superior
+- Python 3.8+ (ou usar o executável compilado `RatphoneServer.exe`)
 - PC e telemóvel na mesma rede Wi-Fi
-- PyAutoGUI para controlo do rato
 
 ## Instalação
 

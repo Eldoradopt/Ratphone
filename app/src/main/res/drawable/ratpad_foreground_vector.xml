@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Mouse body - main outline (white) -->
+    <!-- Outer mouse shape: rounded rectangle like a mouse body -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="
+            M54,20
+            C40,20 32,29 32,38
+            L32,70
+            C32,80 42,88 54,88
+            C66,88 76,80 76,70
+            L76,38
+            C76,29 68,20 54,20
+            Z
+        " />
+
+    <!-- Center dividing line between left and right click -->
+    <path
+        android:strokeColor="#1565C0"
+        android:strokeWidth="2.5"
+        android:fillColor="#00000000"
+        android:pathData="M54,20 L54,52" />
+
+    <!-- Scroll wheel - inner dark circle -->
+    <path
+        android:fillColor="#1565C0"
+        android:pathData="
+            M54,42
+            m-6,0
+            a6,6 0 1,0 12,0
+            a6,6 0 1,0 -12,0
+        " />
+
+    <!-- Scroll wheel highlight -->
+    <path
+        android:fillColor="#90CAF9"
+        android:pathData="
+            M54,38
+            m-2,0
+            a2,2 0 1,0 4,0
+            a2,2 0 1,0 -4,0
+        " />
+
+    <!-- Subtle glow effect - cord at the bottom -->
+    <path
+        android:strokeColor="#BBDEFB"
+        android:strokeWidth="2"
+        android:fillColor="#00000000"
+        android:strokeLineCap="round"
+        android:pathData="M54,88 Q54,96 50,100" />
+
+</vector>

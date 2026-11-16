@@ -1,505 +1,463 @@
 #!/usr/bin/env python3
 """
-Servidor PC Air Mouse (Wi-Fi)
-Recebe comandos TCP/IP da app Android e controla o cursor do rato
+Ratphone Air Mouse Server (v2.0)
+High-performance PC server for Android Air Mouse.
+Supports TCP (reliable commands) + UDP (low-latency streaming) + UDP LAN Discovery.
 """
 
 import socket
-import pyautogui
 import sys
 import threading
 import os
-import subprocess
 import json
-import math
+import time
 
-# Importações opcionais para QR code
+from input_controller import InputController
+from network_discovery import get_best_local_ip, get_network_interfaces, DiscoveryBeaconServer
+from laser_overlay import LaserManager
+
+# Optional QR code imports
 try:
     import qrcode
     from PIL import Image
     QR_AVAILABLE = True
 except ImportError:
     QR_AVAILABLE = False
-    print("Aviso: qrcode ou Pillow não disponível. QR code desabilitado.")
-    print("Use o IP manualmente para conectar.")
 
-# Importações opcionais para Laser Pointer (Windows)
-try:
-    import tkinter as tk
-    import win32gui
-    import win32con
-    import win32api
-    LASER_AVAILABLE = True
-except ImportError:
-    LASER_AVAILABLE = False
-    print("Aviso: pywin32 não disponível. Laser pointer desabilitado.")
-    print("Instale com: pip install pywin32")
+DEFAULT_HOST = '0.0.0.0'
+DEFAULT_PORT = 5000
+DISCOVERY_PORT = 5001
 
-# Configuração
-SERVICE_NAME = "Ratphone Air Mouse"
-HOST = '0.0.0.0'  # Escutar em todas as interfaces
-PORT = 5000  # Porta TCP
-
-# Segurança PyAutoGUI
-pyautogui.FAILSAFE = True  # Mover rato para o canto para sair
-pyautogui.PAUSE = 0.01  # Pequena pausa entre comandos
-
-class LaserManager:
-    """Gerencia o overlay window do laser pointer"""
-    def __init__(self):
-        self.root = None
-        self.canvas = None
-        self.laser_line = None
-        self.enabled = False
-        self.color = "#FF0000"
-        self.length = 100
-        self.angle = 0
-        self.cursor_hidden = False
-
-    def create_overlay(self):
-        """Cria janela overlay transparente"""
-        if not LASER_AVAILABLE:
-            return False
-
-        try:
-            self.root = tk.Tk()
-            self.root.attributes('-alpha', 0.3)  # Semi-transparente
-            self.root.attributes('-topmost', True)  # Sempre no topo
-            self.root.overrideredirect(True)  # Sem bordas
-            self.root.attributes('-transparentcolor', 'white')
-
-            # Janela em tela cheia
-            screen_width = self.root.winfo_screenwidth()
-            screen_height = self.root.winfo_screenheight()
-            self.root.geometry(f"{screen_width}x{screen_height}")
-
-            # Canvas para desenhar
-            self.canvas = tk.Canvas(self.root, width=screen_width, height=screen_height,
-                                   bg='white', highlightthickness=0)
-            self.canvas.pack()
-
-            # Esconder cursor original
-            self.canvas.config(cursor='none')
-            return True
-        except Exception as e:
-            print(f"Erro ao criar overlay: {e}")
-            return False
-
-    def enable(self, color="#FF0000", length=100):
-        """Ativa laser pointer"""
-        if not LASER_AVAILABLE:
-            print("Laser não disponível (pywin32 não instalado)")
-            return
-
-        if not self.root:
-            if not self.create_overlay():
-                return
-
-        self.enabled = True
-        self.color = color
-        self.length = length
-
-        # Esconder cursor do sistema
-        self.hide_system_cursor()
-
-        # Atualizar laser
-        self.update_laser()
-
-    def disable(self):
-        """Desativa laser pointer"""
-        self.enabled = False
-
-        # Mostrar cursor do sistema
-        self.show_system_cursor()
-
-        if self.root:
-            try:
-                self.root.destroy()
-            except:
-                pass
-            self.root = None
-            self.canvas = None
-
-    def update(self, length, angle):
-        """Atualiza posição/tamanho do laser"""
-        self.length = length
-        self.angle = angle
-        if self.enabled:
-            self.update_laser()
-
-    def set_color(self, color):
-        """Define cor do laser"""
-        self.color = color
-        if self.enabled:
-            self.update_laser()
-
-    def update_laser(self):
-        """Atualiza visual do laser"""
-        if not self.canvas or not self.enabled:
-            return
-
-        try:
-            # Limpar canvas
-            self.canvas.delete("all")
-
-            # Obter posição atual do cursor
-            cursor_x, cursor_y = pyautogui.position()
-
-            # Calcular posição final da linha laser
-            angle_rad = math.radians(self.angle)
-            end_x = cursor_x + self.length * math.cos(angle_rad)
-            end_y = cursor_y + self.length * math.sin(angle_rad)
-
-            # Desenhar linha laser
-            self.canvas.create_line(cursor_x, cursor_y, end_x, end_y,
-                                   fill=self.color, width=3, arrow=tk.LAST)
-
-            # Desenhar ponto no cursor
-            self.canvas.create_oval(cursor_x-5, cursor_y-5, cursor_x+5, cursor_y+5,
-                                   fill=self.color, outline=self.color)
-        except Exception as e:
-            print(f"Erro ao atualizar laser: {e}")
-
-    def hide_system_cursor(self):
-        """Esconde cursor do sistema (Windows)"""
-        if not LASER_AVAILABLE or self.cursor_hidden:
-            return
-        try:
-            win32api.ShowCursor(False)
-            self.cursor_hidden = True
-        except:
-            pass
-
-    def show_system_cursor(self):
-        """Mostra cursor do sistema (Windows)"""
-        if not LASER_AVAILABLE or not self.cursor_hidden:
-            return
-        try:
-            win32api.ShowCursor(True)
-            self.cursor_hidden = False
-        except:
-            pass
 
 class AirMouseServer:
-    def __init__(self):
+    def __init__(self, host=DEFAULT_HOST, port=DEFAULT_PORT):
+        self.host = host
+        self.port = port
         self.running = False
-        self.server_sock = None
-        self.client_sock = None
+
+        self.input_ctrl = InputController()
         self.laser_manager = LaserManager()
+        self.discovery_server = DiscoveryBeaconServer(tcp_port=self.port, udp_port=self.port)
+
+        self.tcp_sock = None
+        self.udp_sock = None
+        self.client_sock = None
+        self.connected_client = None
+
+        # Telemetry & Metrics
+        self.total_packets = 0
+        self.packet_count_window = 0
+        self.last_metrics_time = time.time()
+        self.current_pps = 0  # Packets per second
+
+        # Callbacks for GUI integration
+        self.on_client_connect_cb = None
+        self.on_client_disconnect_cb = None
+        self.on_metrics_cb = None
+        self.on_log_cb = None
+
+        # Threads
+        self.tcp_thread = None
+        self.udp_thread = None
+        self.metrics_thread = None
+
+    def log(self, message: str):
+        """Unified logging function"""
+        if self.on_log_cb:
+            try:
+                self.on_log_cb(message)
+            except Exception:
+                pass
+        print(message)
 
     def get_local_ip(self):
-        """Obtém o endereço IP local do PC"""
-        try:
-            # Conectar a um servidor externo para descobrir o IP local
-            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-            s.connect(("8.8.8.8", 80))
-            local_ip = s.getsockname()[0]
-            s.close()
-            return local_ip
-        except:
-            return "127.0.0.1"
+        """Get best available local IPv4 address"""
+        return get_best_local_ip()
 
-    def show_qr_code(self, ip):
-        """Salva QR code como imagem e abre"""
+    def get_all_interfaces(self):
+        """Get all network interfaces with recommendations"""
+        return get_network_interfaces()
+
+    def generate_qr_image(self, ip=None):
+        """Generate QR code as a PIL Image object"""
         if not QR_AVAILABLE:
-            print("QR code não disponível (qrcode ou Pillow não instalado)")
-            print(f"Use o IP manualmente: {ip}:{PORT}")
+            return None
+        if not ip:
+            ip = self.get_local_ip()
+        qr_data = f"{ip}:{self.port}"
+        qr = qrcode.QRCode(version=1, box_size=8, border=3)
+        qr.add_data(qr_data)
+        qr.make(fit=True)
+        return qr.make_image(fill_color="black", back_color="white")
+
+    def show_qr_code(self, ip=None):
+        """Save QR code image and open in default viewer (backward compatibility)"""
+        if not QR_AVAILABLE:
+            self.log("Aviso: qrcode ou Pillow não disponível.")
             return
 
-        try:
-            # Criar QR code
-            qr_data = f"{ip}:{PORT}"
-            qr = qrcode.QRCode(version=1, box_size=10, border=5)
-            qr.add_data(qr_data)
-            qr.make(fit=True)
-            img = qr.make_image(fill_color="black", back_color="white")
+        if not ip:
+            ip = self.get_local_ip()
 
-            # Salvar imagem
+        try:
+            img = self.generate_qr_image(ip)
             qr_path = os.path.join(os.path.dirname(__file__), "qr_code.png")
             img.save(qr_path)
-            print(f"✓ QR code salvo em: {qr_path}")
-            print(f"  Dados: {qr_data}")
+            self.log(f"✓ QR code salvo em: {qr_path} ({ip}:{self.port})")
 
-            # Abrir imagem com visualizador padrão
-            if os.name == 'nt':  # Windows
+            if os.name == 'nt':
                 os.startfile(qr_path)
-            elif os.name == 'posix':  # Linux/Mac
+            elif sys.platform == 'darwin':
+                import subprocess
+                subprocess.run(['open', qr_path])
+            else:
+                import subprocess
                 subprocess.run(['xdg-open', qr_path])
-
-            print("✓ QR code aberto em visualizador de imagens")
-
         except Exception as e:
-            print(f"Erro ao gerar QR code: {e}")
-            print(f"Use o IP manualmente: {ip}:{PORT}")
+            self.log(f"Erro ao exibir QR code: {e}")
 
     def start(self):
-        """Inicia o servidor TCP"""
+        """Starts TCP, UDP, and Discovery servers"""
+        if self.running:
+            return
+
+        self.running = True
+        local_ip = self.get_local_ip()
+
+        self.log("=" * 60)
+        self.log(f"Ratphone Air Mouse Server v2.0")
+        self.log(f"✓ IP Recomendado: {local_ip}")
+        self.log(f"✓ Porta TCP/UDP:  {self.port}")
+        self.log("=" * 60)
+
+        # 1. Start UDP Discovery Responder
+        self.discovery_server.start()
+
+        # 2. Start UDP Fast Motion Receiver
+        self.udp_thread = threading.Thread(target=self._run_udp_server, daemon=True, name="UDPMotionServer")
+        self.udp_thread.start()
+
+        # 3. Start Telemetry Thread
+        self.metrics_thread = threading.Thread(target=self._run_metrics_loop, daemon=True, name="MetricsLoop")
+        self.metrics_thread.start()
+
+        # 4. Run TCP Server
+        self._run_tcp_server()
+
+    def _run_udp_server(self):
+        """Fast UDP socket for low-latency motion streaming"""
         try:
-            local_ip = self.get_local_ip()
+            self.udp_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            self.udp_sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            self.udp_sock.bind((self.host, self.port))
+            self.udp_sock.settimeout(0.5)
+            self.log(f"✓ UDP Motion Server ativo na porta {self.port}")
+        except Exception as e:
+            self.log(f"Aviso UDP: Não foi possível iniciar socket UDP na porta {self.port}: {e}")
+            return
 
-            print("=" * 60)
-            print("Ratphone Air Mouse - Servidor PC")
-            print("=" * 60)
-            print()
-            print("📱 Para conectar o telefone:")
-            print(f"   1. Conecte-se à mesma rede Wi-Fi do PC")
-            print(f"   2. Abra a app Ratphone no telefone")
-            print(f"   3. Insira o IP: {local_ip}")
-            print(f"   4. Porta: {PORT}")
-            print()
-            print("📷 Para QR Code:")
-            print("   Pressione 'q' para mostrar QR code")
-            print()
-            print("⚙️  Configuração:")
-            print(f"   IP: {local_ip}")
-            print(f"   Porta: {PORT}")
-            print()
-            print("Pressione Ctrl+C para parar")
-            print("=" * 60)
-            print()
+        while self.running:
+            try:
+                data, addr = self.udp_sock.recvfrom(2048)
+                if not data:
+                    continue
+                cmd_str = data.decode('utf-8', errors='ignore').strip()
+                if cmd_str:
+                    self.total_packets += 1
+                    self.packet_count_window += 1
+                    self.process_command(cmd_str)
+            except socket.timeout:
+                continue
+            except Exception:
+                if not self.running:
+                    break
 
-            self.running = True
-
-            # Criar socket TCP
-            self.server_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            self.server_sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-            self.server_sock.bind((HOST, PORT))
-            self.server_sock.listen(1)
-
-            print(f"✓ Servidor iniciado em {HOST}:{PORT}")
-            print("A aguardar ligação...")
-            print()
-            print("Pressione 'q' para mostrar QR code ou Ctrl+C para sair")
-            print()
+    def _run_tcp_server(self):
+        """TCP server for reliable commands and backward compatibility"""
+        try:
+            self.tcp_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            self.tcp_sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            self.tcp_sock.bind((self.host, self.port))
+            self.tcp_sock.listen(2)
+            self.tcp_sock.settimeout(1.0)
+            self.log(f"✓ TCP Server ativo na porta {self.port} - Aguardando conexão...")
 
             while self.running:
                 try:
-                    # Set socket timeout to allow checking for 'q' key
-                    self.server_sock.settimeout(0.5)
+                    client_sock, client_info = self.tcp_sock.accept()
+                    # Disable Nagle's algorithm for sub-millisecond dispatch
                     try:
-                        # Aceitar ligação
-                        self.client_sock, client_info = self.server_sock.accept()
-                        print(f"✓ Ligação aceita de: {client_info}")
-                        print(f"  Endereço remoto: {client_info[0]}")
-                        print(f"  Porta remota: {client_info[1]}")
-                        print("Pronto para receber comandos...")
-                        print()
+                        client_sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                    except Exception:
+                        pass
 
-                        # Criar thread para lidar com o cliente
-                        client_thread = threading.Thread(
-                            target=self.handle_client,
-                            args=(self.client_sock, client_info)
-                        )
-                        client_thread.daemon = True
-                        client_thread.start()
+                    self.client_sock = client_sock
+                    self.connected_client = client_info
+                    self.log(f"✓ Cliente conectado: {client_info[0]}:{client_info[1]}")
 
-                    except socket.timeout:
-                        # Timeout normal, permite verificar por tecla 'q'
+                    if self.on_client_connect_cb:
                         try:
-                            import msvcrt
-                            if msvcrt.kbhit() and msvcrt.getch() == b'q':
-                                print("\nGerando QR code...")
-                                self.show_qr_code(local_ip)
-                                print("Servidor continua aguardando conexões...")
-                                print()
-                        except ImportError:
-                            # Não Windows - input simples
+                            self.on_client_connect_cb(client_info[0], client_info[1])
+                        except Exception:
                             pass
 
-                except KeyboardInterrupt:
-                    print("\n\nA encerrar servidor...")
-                    self.running = False
-                    break
+                    self._handle_tcp_client(client_sock, client_info)
+
+                except socket.timeout:
+                    continue
                 except Exception as e:
-                    print(f"Erro ao aceitar ligação: {e}")
                     if self.running:
-                        continue
+                        self.log(f"Aviso TCP accept: {e}")
                     break
 
         except Exception as e:
-            print(f"❌ Erro ao iniciar servidor: {e}")
-            import traceback
-            traceback.print_exc()
-            sys.exit(1)
+            self.log(f"❌ Erro fatal no servidor TCP: {e}")
         finally:
             self.stop()
 
-    def handle_client(self, client_sock, client_info):
-        """Lida com comunicação com um cliente"""
+    def _handle_tcp_client(self, client_sock, client_info):
+        """Handles commands received over TCP"""
+        buffer = ""
         try:
-            buffer = ""
             while self.running:
-                try:
-                    # Receber dados
-                    data = client_sock.recv(1024)
-                    if not data:
-                        break
-
-                    # Descodificar e processar
-                    buffer += data.decode('utf-8')
-
-                    # Processar comandos completos (separados por nova linha)
-                    while '\n' in buffer:
-                        line, buffer = buffer.split('\n', 1)
-                        command = line.strip()
-                        if command:
-                            self.process_command(command)
-
-                except Exception as e:
-                    print(f"Erro ao receber dados: {e}")
+                data = client_sock.recv(2048)
+                if not data:
                     break
 
+                self.total_packets += 1
+                self.packet_count_window += 1
+
+                buffer += data.decode('utf-8', errors='ignore')
+                while '\n' in buffer:
+                    line, buffer = buffer.split('\n', 1)
+                    command = line.strip()
+                    if command:
+                        self.process_command(command)
+
         except Exception as e:
-            print(f"Erro no handler do cliente: {e}")
+            self.log(f"Conexão finalizada ({client_info[0]}): {e}")
         finally:
-            print(f"Cliente {client_info} desconectado")
-            client_sock.close()
+            try:
+                client_sock.close()
+            except Exception:
+                pass
+            self.client_sock = None
+            self.connected_client = None
+            self.input_ctrl.release_all()
+            self.log(f"Cliente {client_info[0]} desconectado")
 
-    def process_command(self, command):
-        """Processa um comando recebido (texto ou JSON)"""
+            if self.on_client_disconnect_cb:
+                try:
+                    self.on_client_disconnect_cb()
+                except Exception:
+                    pass
+
+    def _run_metrics_loop(self):
+        """Calculates PPS (Packets Per Second) for UI telemetry"""
+        while self.running:
+            time.sleep(1.0)
+            now = time.time()
+            elapsed = now - self.last_metrics_time
+            if elapsed >= 0.9:
+                self.current_pps = int(self.packet_count_window / elapsed)
+                self.packet_count_window = 0
+                self.last_metrics_time = now
+
+                if self.on_metrics_cb:
+                    try:
+                        self.on_metrics_cb(self.current_pps, self.total_packets)
+                    except Exception:
+                        pass
+
+    def process_command(self, command: str):
+        """Route JSON or legacy text commands"""
         try:
-            # Tentar processar como JSON primeiro
             if command.startswith('{'):
-                self.process_json_command(command)
+                self._process_json(command)
             else:
-                # Fallback para protocolo de texto antigo
-                self.process_text_command(command)
+                self._process_text(command)
         except Exception as e:
-            print(f"Erro ao processar comando '{command}': {e}")
+            # Avoid continuous print exceptions in fast loops
+            pass
 
-    def process_json_command(self, json_str):
-        """Processa comando JSON"""
+    def _process_json(self, json_str: str):
         try:
-            command = json.loads(json_str)
-            cmd_type = command.get("type")
+            cmd = json.loads(json_str)
+            cmd_type = cmd.get("type")
 
             if cmd_type == "move":
-                dx = command.get("dx", 0)
-                dy = command.get("dy", 0)
-                pyautogui.moveRel(dx, dy)
-                print(f"JSON Mover: dx={dx}, dy={dy}")
+                dx = cmd.get("dx", 0)
+                dy = cmd.get("dy", 0)
+                self.input_ctrl.move_rel(dx, dy)
+
+            elif cmd_type == "move_abs":
+                rx = cmd.get("x", 0.5)
+                ry = cmd.get("y", 0.5)
+                self.input_ctrl.move_abs(rx, ry)
 
             elif cmd_type == "click":
-                button = command.get("button", "left")
-                if button == "left":
-                    pyautogui.click()
-                    print("JSON Clique esquerdo")
-                elif button == "right":
-                    pyautogui.rightClick()
-                    print("JSON Clique direito")
+                button = cmd.get("button", "left")
+                self.input_ctrl.click(button)
+
+            elif cmd_type == "double_click":
+                button = cmd.get("button", "left")
+                self.input_ctrl.double_click(button)
+
+            elif cmd_type == "mouse_down":
+                button = cmd.get("button", "left")
+                self.input_ctrl.mouse_down(button)
+
+            elif cmd_type == "mouse_up":
+                button = cmd.get("button", "left")
+                self.input_ctrl.mouse_up(button)
 
             elif cmd_type == "scroll":
-                delta = command.get("delta", 0)
-                pyautogui.scroll(delta)
-                print(f"JSON Scroll: {delta}")
+                dy = cmd.get("delta", cmd.get("dy", 0))
+                dx = cmd.get("dx", 0)
+                self.input_ctrl.scroll(delta_y=dy, delta_x=dx)
+
+            elif cmd_type == "presentation":
+                action = cmd.get("action", "")
+                self.input_ctrl.presentation_action(action)
+
+            elif cmd_type == "media":
+                action = cmd.get("action", "")
+                self.input_ctrl.media_action(action)
+
+            elif cmd_type == "type_text":
+                text = cmd.get("text", "")
+                self.input_ctrl.type_text(text)
 
             elif cmd_type == "laser":
-                action = command.get("action")
+                action = cmd.get("action")
                 if action == "enable":
-                    color = command.get("color", "#FF0000")
-                    length = command.get("length", 100)
+                    color = cmd.get("color", "#FF0000")
+                    length = cmd.get("length", 100)
                     self.laser_manager.enable(color, length)
-                    print(f"JSON Laser ativado: cor={color}, length={length}")
                 elif action == "disable":
                     self.laser_manager.disable()
-                    print("JSON Laser desativado")
                 elif action == "update":
-                    length = command.get("length", 100)
-                    angle = command.get("angle", 0)
+                    length = cmd.get("length", 100)
+                    angle = cmd.get("angle", 0)
                     self.laser_manager.update(length, angle)
-                    print(f"JSON Laser atualizado: length={length}, angle={angle}")
 
             elif cmd_type == "laser_color":
-                color = command.get("color", "#FF0000")
+                color = cmd.get("color", "#FF0000")
                 self.laser_manager.set_color(color)
-                print(f"JSON Cor do laser: {color}")
 
-            else:
-                print(f"JSON Comando desconhecido: {cmd_type}")
+        except json.JSONDecodeError:
+            self._process_text(json_str)
 
-        except json.JSONDecodeError as e:
-            print(f"Erro ao decodificar JSON: {e}")
-            # Fallback para texto
-            self.process_text_command(json_str)
-        except Exception as e:
-            print(f"Erro ao processar comando JSON: {e}")
+    def _process_text(self, command: str):
+        # Motion relative: m<dx>,<dy>
+        if command.startswith('m'):
+            if command.startswith('md'):
+                # Mouse down: mdl, mdr, mdm
+                b = command[2:]
+                btn = "left" if b == "l" else ("right" if b == "r" else "middle")
+                self.input_ctrl.mouse_down(btn)
+                return
+            elif command.startswith('mu'):
+                # Mouse up: mul, mur, mum
+                b = command[2:]
+                btn = "left" if b == "l" else ("right" if b == "r" else "middle")
+                self.input_ctrl.mouse_up(btn)
+                return
 
-    def process_text_command(self, command):
-        """Processa comando de texto (legado)"""
-        try:
-            # Comando de movimento: m<dx>,<dy>
-            if command.startswith('m'):
-                parts = command[1:].split(',')
-                if len(parts) == 2:
+            parts = command[1:].split(',')
+            if len(parts) == 2:
+                try:
                     dx = int(parts[0])
                     dy = int(parts[1])
-                    pyautogui.moveRel(dx, dy)
-                    print(f"Mover: dx={dx}, dy={dy}")
+                    self.input_ctrl.move_rel(dx, dy)
+                except ValueError:
+                    pass
 
-            # Clique esquerdo: cl
-            elif command == 'cl':
-                pyautogui.click()
-                print("Clique esquerdo")
+        # Clicks
+        elif command == 'cl':
+            self.input_ctrl.click("left")
+        elif command == 'cr':
+            self.input_ctrl.click("right")
+        elif command == 'cm':
+            self.input_ctrl.click("middle")
+        elif command == 'cdl':
+            self.input_ctrl.double_click("left")
 
-            # Clique direito: cr
-            elif command == 'cr':
-                pyautogui.rightClick()
-                print("Clique direito")
-
-            # Scroll: sc<delta>
-            elif command.startswith('sc'):
+        # Scroll: sc<delta>
+        elif command.startswith('sc'):
+            try:
                 delta = int(command[2:])
-                pyautogui.scroll(delta)
-                print(f"Scroll: {delta}")
+                self.input_ctrl.scroll(delta_y=delta)
+            except ValueError:
+                pass
 
-            # Ativar laser pointer: lon
-            elif command == 'lon':
-                self.laser_manager.enable()
-                print("Laser pointer ativado")
-
-            # Desativar laser pointer: loff
-            elif command == 'loff':
-                self.laser_manager.disable()
-                print("Laser pointer desativado")
-
-            # Atualizar laser: l<length>,<angle>
-            elif command.startswith('l'):
-                parts = command[1:].split(',')
-                if len(parts) == 2:
+        # Laser commands
+        elif command == 'lon':
+            self.laser_manager.enable()
+        elif command == 'loff':
+            self.laser_manager.disable()
+        elif command.startswith('lc'):
+            self.laser_manager.set_color(command[2:])
+        elif command.startswith('l'):
+            parts = command[1:].split(',')
+            if len(parts) == 2:
+                try:
                     length = float(parts[0])
                     angle = float(parts[1])
                     self.laser_manager.update(length, angle)
-                    print(f"Laser atualizado: length={length}, angle={angle}")
+                except ValueError:
+                    pass
 
-            # Definir cor do laser: lc<color>
-            elif command.startswith('lc'):
-                color = command[2:]
-                self.laser_manager.set_color(color)
-                print(f"Cor do laser definida: {color}")
+        # Presentation shortcuts
+        elif command.startswith('p'):
+            action = command[1:]
+            self.input_ctrl.presentation_action(action)
 
-            # Atualização de sensibilidade: s<valor>
-            elif command.startswith('s'):
-                sensitivity = float(command[1:])
-                print(f"Sensibilidade: {sensitivity}")
-
-            else:
-                print(f"Comando desconhecido: {command}")
-
-        except Exception as e:
-            print(f"Erro ao processar comando texto '{command}': {e}")
+        # Media shortcuts
+        elif command in ('volup', 'voldown', 'volmute', 'playpause'):
+            self.input_ctrl.media_action(command)
 
     def stop(self):
-        """Para o servidor e limpa recursos"""
+        """Stops all server services and cleans up sockets"""
+        if not self.running:
+            return
+
         self.running = False
+        self.discovery_server.stop()
+        self.laser_manager.disable()
+        self.input_ctrl.release_all()
+
         if self.client_sock:
-            self.client_sock.close()
-        if self.server_sock:
-            self.server_sock.close()
-        print("Servidor encerrado")
+            try:
+                self.client_sock.close()
+            except Exception:
+                pass
+            self.client_sock = None
+
+        if self.tcp_sock:
+            try:
+                self.tcp_sock.close()
+            except Exception:
+                pass
+            self.tcp_sock = None
+
+        if self.udp_sock:
+            try:
+                self.udp_sock.close()
+            except Exception:
+                pass
+            self.udp_sock = None
+
+        self.log("Servidor finalizado")
+
 
 def main():
     server = AirMouseServer()
-    server.start()
+    try:
+        server.start()
+    except KeyboardInterrupt:
+        server.stop()
+
 
 if __name__ == "__main__":
     main()
