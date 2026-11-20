@@ -362,6 +362,40 @@ class InputController:
         elif pyautogui:
             pyautogui.write(text)
 
+    def execute_macro(self, action: str, keys: list):
+        """Executes a custom macro sequence or key combination (G Hub style)"""
+        if pyautogui and keys:
+            try:
+                # Normaliza nomes de teclas comuns
+                key_map = {
+                    "ctrl": "ctrl",
+                    "shift": "shift",
+                    "alt": "alt",
+                    "win": "win",
+                    "enter": "enter",
+                    "esc": "esc",
+                    "tab": "tab",
+                    "backspace": "backspace",
+                    "left": "left",
+                    "right": "right",
+                    "up": "up",
+                    "down": "down",
+                    "f5": "f5",
+                    "b": "b"
+                }
+                mapped_keys = [key_map.get(k.lower(), k.lower()) for k in keys]
+                
+                if action == "key_combo":
+                    pyautogui.hotkey(*mapped_keys)
+                elif action == "key":
+                    for k in mapped_keys:
+                        pyautogui.press(k)
+                elif action == "media":
+                    for k in keys:
+                        self.media_action(k)
+            except Exception:
+                pass
+
     def release_all(self):
         """Release any stuck mouse buttons"""
         for btn, is_down in list(self._button_states.items()):

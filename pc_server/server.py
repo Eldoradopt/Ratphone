@@ -79,12 +79,14 @@ class AirMouseServer:
         return get_network_interfaces()
 
     def generate_qr_image(self, ip=None):
-        """Generate QR code as a PIL Image object"""
+        """Generate QR code as a PIL Image object — deep link for the Ratphone app"""
         if not QR_AVAILABLE:
             return None
         if not ip:
             ip = self.get_local_ip()
-        qr_data = f"{ip}:{self.port}"
+        # Deep link: ratphone://connect?ip=X&port=Y
+        # → Android opens Ratphone directly (bypasses Google Lens web search)
+        qr_data = f"ratphone://connect?ip={ip}&port={self.port}"
         qr = qrcode.QRCode(version=1, box_size=8, border=3)
         qr.add_data(qr_data)
         qr.make(fit=True)
@@ -328,12 +330,18 @@ class AirMouseServer:
                 text = cmd.get("text", "")
                 self.input_ctrl.type_text(text)
 
+            elif cmd_type == "macro":
+                action = cmd.get("action", "key_combo")
+                keys = cmd.get("keys", [])
+                self.input_ctrl.execute_macro(action, keys)
+
             elif cmd_type == "laser":
                 action = cmd.get("action")
                 if action == "enable":
                     color = cmd.get("color", "#FF0000")
-                    length = cmd.get("length", 100)
-                    self.laser_manager.enable(color, length)
+                    style = cmd.get("style", "dot")
+                    size = cmd.get("size", 12)
+                    self.laser_manager.enable(color=color, style=style, size=size)
                 elif action == "disable":
                     self.laser_manager.disable()
                 elif action == "update":
@@ -343,7 +351,16 @@ class AirMouseServer:
 
             elif cmd_type == "laser_color":
                 color = cmd.get("color", "#FF0000")
-                self.laser_manager.set_color(color)
+                style = cmd.get("style", "dot")
+                size = cmd.get("size", 12)
+                self.laser_manager.set_config(color=color, style=style, size=size)
+
+            elif cmd_type == "profile_changed":
+                name = cmd.get("name", "Perfil")
+                laser_color = cmd.get("laser_color", "#FF0000")
+                laser_style = cmd.get("laser_style", "dot")
+                self.log(f"🐭 Perfil Ativado pelo Telemóvel: '{name}' (Laser: {laser_style}, Cor: {laser_color})")
+                self.laser_manager.set_config(color=laser_color, style=laser_style)
 
         except json.JSONDecodeError:
             self._process_text(json_str)

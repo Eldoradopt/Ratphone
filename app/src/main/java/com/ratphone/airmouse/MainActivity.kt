@@ -1,7 +1,11 @@
 package com.ratphone.airmouse
 
+import android.content.Intent
 import android.content.res.Configuration
+import android.net.Uri
 import android.os.Bundle
+import android.os.PowerManager
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
@@ -20,11 +24,18 @@ import java.util.Locale
 
 class MainActivity : ComponentActivity() {
     private val viewModel: AirMouseViewModel by viewModels()
+    private var wakeLock: PowerManager.WakeLock? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        // Manter ecrã ligado enquanto a app estiver aberta
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+
         viewModel.initializeNetwork(this)
+
+        // Tratar deep link do QR code: ratphone://connect?ip=X&port=Y
+        handleDeepLink(intent)
 
         setContent {
             val themeMode by viewModel.theme.collectAsState()
@@ -104,6 +115,39 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        // Tratar deep link quando a app já está aberta
+        handleDeepLink(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Adquirir WakeLock de ecrã ligado (complementa FLAG_KEEP_SCREEN_ON)
+        val pm = getSystemService(POWER_SERVICE) as PowerManager
+        wakeLock = pm.newWakeLock(
+            PowerManager.SCREEN_DIM_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP,
+            "Ratphone::ScreenLock"
+        )
+        wakeLock?.acquire(/* máx 4 horas */ 4 * 60 * 60 * 1000L)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        // Libertar WakeLock quando a app vai para segundo plano
+        if (wakeLock?.isHeld == true) wakeLock?.release()
+        wakeLock = null
+    }
+
+    private fun handleDeepLink(intent: Intent?) {
+        val data: Uri = intent?.data ?: return
+        if (data.scheme == "ratphone" && data.host == "connect") {
+            val ip = data.getQueryParameter("ip") ?: return
+            val port = data.getQueryParameter("port") ?: "5000"
+            viewModel.saveServerCredentials(ip, port)
         }
     }
 }

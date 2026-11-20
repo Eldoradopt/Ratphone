@@ -214,7 +214,7 @@ class RatphoneGUI:
             img = img.resize((210, 210), Image.Resampling.NEAREST)
             self.qr_photo = ImageTk.PhotoImage(img)
             self.qr_label.config(image=self.qr_photo)
-            self.qr_info.config(text=f"Aponte a câmara ou app\nIP: {self.selected_ip}\nPorta: {port}")
+            self.qr_info.config(text=f"Aponte a câmara da app Ratphone\nIP: {self.selected_ip}  Porta: {port}\n(abre a app diretamente)")
         else:
             self.qr_label.config(text="QR Code Indisponível\nInstale Pillow e qrcode")
             self.qr_info.config(text=f"Conecte manualmente:\n{self.selected_ip}:{port}")

@@ -19,7 +19,7 @@
     <string name="initializing">A inicializar…</string>
     <string name="disconnect">Desconectar</string>
     <string name="mode_rat">Rato</string>
-    <string name="mode_pointer">Poteiro</string>
+    <string name="mode_pointer">Ponteiro</string>
     <string name="mode_touchpad">Touchpad</string>
     <string name="mode_ip">IP</string>
     <string name="mode_settings">Definições</string>

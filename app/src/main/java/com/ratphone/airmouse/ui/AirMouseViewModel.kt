@@ -7,11 +7,15 @@ import androidx.lifecycle.viewModelScope
 import com.ratphone.airmouse.NetworkManager
 import com.ratphone.airmouse.SensorManager
 import com.ratphone.airmouse.data.PreferencesManager
+import com.ratphone.airmouse.data.model.MacroItem
+import com.ratphone.airmouse.data.model.MouseProfile
+import com.ratphone.airmouse.data.repository.ProfileRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -25,6 +29,90 @@ class AirMouseViewModel : ViewModel() {
     private var networkManager: NetworkManager? = null
     private var sensorManager: SensorManager? = null
     private var preferencesManager: PreferencesManager? = null
+    private var profileRepository: ProfileRepository? = null
+
+    // Cloud Synapse Profile state
+    private val _profiles = MutableStateFlow<List<MouseProfile>>(emptyList())
+    val profiles: StateFlow<List<MouseProfile>> = _profiles.asStateFlow()
+
+    private val _activeProfile = MutableStateFlow<MouseProfile?>(null)
+    val activeProfile: StateFlow<MouseProfile?> = _activeProfile.asStateFlow()
+
+    private val _laserStyle = MutableStateFlow("dot")
+    val laserStyle: StateFlow<String> = _laserStyle.asStateFlow()
+
+    private val _activeMacros = MutableStateFlow<List<MacroItem>>(emptyList())
+    val activeMacros: StateFlow<List<MacroItem>> = _activeMacros.asStateFlow()
+
+    // Configurações de Layout Dinâmico e Personalizado (HUD Customizer)
+    private val _centerMode = MutableStateFlow("GYRO") // "GYRO", "TOUCHPAD", "BUTTONS", "EMPTY"
+    val centerMode: StateFlow<String> = _centerMode.asStateFlow()
+
+    private val _clicksPosition = MutableStateFlow("BOTTOM") // "TOP", "BOTTOM", "HIDDEN"
+    val clicksPosition: StateFlow<String> = _clicksPosition.asStateFlow()
+
+    private val _sideStripPosition = MutableStateFlow("NONE") // "SIDE_LEFT", "SIDE_RIGHT", "NONE"
+    val sideStripPosition: StateFlow<String> = _sideStripPosition.asStateFlow()
+
+    private val _customButtons = MutableStateFlow<List<com.ratphone.airmouse.data.model.UserButton>>(emptyList())
+    val customButtons: StateFlow<List<com.ratphone.airmouse.data.model.UserButton>> = _customButtons.asStateFlow()
+
+    // Modo de Edição Livre de Layout
+    private val _isLayoutEditMode = MutableStateFlow(false)
+    val isLayoutEditMode: StateFlow<Boolean> = _isLayoutEditMode.asStateFlow()
+
+    fun toggleLayoutEditMode() {
+        _isLayoutEditMode.value = !_isLayoutEditMode.value
+    }
+
+    fun updateLayoutConfiguration(
+        centerMode: String,
+        clicksPosition: String,
+        sideStripPosition: String,
+        customButtons: List<com.ratphone.airmouse.data.model.UserButton>
+    ) {
+        _centerMode.value = centerMode
+        _clicksPosition.value = clicksPosition
+        _sideStripPosition.value = sideStripPosition
+        _customButtons.value = customButtons
+
+        // Persistir no perfil ativo
+        val cur = _activeProfile.value
+        if (cur != null) {
+            val updated = cur.copy(
+                layout = com.ratphone.airmouse.data.model.LayoutSettings(
+                    centerMode = centerMode,
+                    clicksPosition = clicksPosition,
+                    sideStripPosition = sideStripPosition,
+                    customButtons = customButtons
+                )
+            )
+            updateProfile(updated)
+        }
+    }
+
+    fun executeUserButton(btn: com.ratphone.airmouse.data.model.UserButton) {
+        when (btn.type) {
+            "left_click" -> sendLeftClick()
+            "right_click" -> sendRightClick()
+            "recenter" -> recenter()
+            "laser" -> toggleLaser()
+            else -> {
+                // Executar macro
+                viewModelScope.launch(Dispatchers.IO) {
+                    val cmd = mapOf(
+                        "type" to "macro",
+                        "action" to btn.action,
+                        "keys" to btn.keys
+                    )
+                    networkManager?.sendJsonCommand(cmd)
+                }
+            }
+        }
+    }
+
+    private val _syncMessage = MutableStateFlow<String?>(null)
+    val syncMessage: StateFlow<String?> = _syncMessage.asStateFlow()
 
     private val _sensitivity = MutableStateFlow(1.0f)
     val sensitivity: StateFlow<Float> = _sensitivity
@@ -62,16 +150,27 @@ class AirMouseViewModel : ViewModel() {
     private val _scrollSensitivity = MutableStateFlow(1.0f)
     val scrollSensitivity: StateFlow<Float> = _scrollSensitivity
 
+    // IP e Porta persistidos
+    private val _savedServerIp = MutableStateFlow("")
+    val savedServerIp: StateFlow<String> = _savedServerIp
+
+    private val _savedServerPort = MutableStateFlow("5000")
+    val savedServerPort: StateFlow<String> = _savedServerPort
+
     private var sensorJob: Job? = null
 
     // Velocidade acumulada para o modo Rato (arrastar na mesa)
     private var tableVx = 0f
     private var tableVy = 0f
 
+    // Escala interna do touchpad (pixels de drag → movimento do cursor)
+    private val TOUCHPAD_SCALE = 1.8f
+
     fun initializeNetwork(context: Context) {
         networkManager = NetworkManager(context)
         sensorManager = SensorManager(context)
         preferencesManager = PreferencesManager(context)
+        profileRepository = ProfileRepository(context)
 
         // Carregar preferências salvas
         _sensitivity.value = preferencesManager?.sensitivity ?: 1.0f
@@ -83,9 +182,148 @@ class AirMouseViewModel : ViewModel() {
         _theme.value = preferencesManager?.theme ?: "system"
         _language.value = preferencesManager?.language ?: "system"
 
+        // Carregar IP e Porta persistidos
+        _savedServerIp.value = preferencesManager?.serverIp ?: ""
+        _savedServerPort.value = preferencesManager?.serverPort ?: "5000"
+
         // Aplicar ao sensor manager
         sensorManager?.setDeadZone(_deadZone.value)
         sensorManager?.setSmoothingFactor(_smoothing.value)
+
+        // Observar perfis do repositório
+        viewModelScope.launch {
+            profileRepository?.profiles?.collect { list ->
+                _profiles.value = list
+            }
+        }
+        viewModelScope.launch {
+            profileRepository?.activeProfile?.collect { profile ->
+                if (profile != null) {
+                    applyProfileSettings(profile)
+                }
+            }
+        }
+    }
+
+    fun applyProfileSettings(profile: MouseProfile) {
+        _activeProfile.value = profile
+        _sensitivity.value = profile.settings.sensitivity
+        _scrollSensitivity.value = profile.settings.scrollSensitivity
+        _updateRate.value = profile.settings.updateRate
+        _deadZone.value = profile.settings.deadZone
+        _smoothing.value = profile.settings.smoothing
+        _laserColor.value = profile.laser.color
+        _laserStyle.value = profile.laser.style
+        _activeMacros.value = profile.macros
+
+        // Aplicar personalizações de Layout da interface livre
+        _centerMode.value = profile.layout.centerMode
+        _clicksPosition.value = profile.layout.clicksPosition
+        _sideStripPosition.value = profile.layout.sideStripPosition
+        _customButtons.value = profile.layout.customButtons
+
+        sensorManager?.setDeadZone(profile.settings.deadZone)
+        sensorManager?.setSmoothingFactor(profile.settings.smoothing)
+
+        // Enviar evento de troca de perfil e estilo de laser para o PC se conectado
+        viewModelScope.launch(Dispatchers.IO) {
+            val jsonCmd = mapOf(
+                "type" to "profile_changed",
+                "name" to profile.name,
+                "sensitivity" to profile.settings.sensitivity,
+                "laser_color" to profile.laser.color,
+                "laser_style" to profile.laser.style
+            )
+            networkManager?.sendJsonCommand(jsonCmd)
+            if (_laserEnabled.value) {
+                sendLaserConfig(profile.laser.color, profile.laser.style, profile.laser.size)
+            }
+        }
+    }
+
+    fun selectProfile(profile: MouseProfile) {
+        profileRepository?.selectActiveProfile(profile)
+        _syncMessage.value = "Perfil '${profile.name}' ativado!"
+        viewModelScope.launch {
+            delay(2500)
+            if (_syncMessage.value?.startsWith("Perfil") == true) {
+                _syncMessage.value = null
+            }
+        }
+    }
+
+    fun cloneProfile(profileId: String) {
+        viewModelScope.launch {
+            profileRepository?.cloneProfile(profileId)
+        }
+    }
+
+    fun restoreFactoryPresets() {
+        val updated = profileRepository?.restoreFactoryPresets() ?: emptyList()
+        _syncMessage.value = "✓ Predefinições oficiais restauradas!"
+        viewModelScope.launch {
+            delay(2500)
+            _syncMessage.value = null
+        }
+    }
+
+    fun syncProfilesWithCloud() {
+        viewModelScope.launch {
+            _syncMessage.value = "A sincronizar perfis com a nuvem…"
+            val result = profileRepository?.fetchProfilesFromApi()
+            _syncMessage.value = if (result?.isSuccess == true) {
+                "✓ Perfis sincronizados com a nuvem com sucesso!"
+            } else {
+                "Aviso: Nuvem inacessível. Perfis locais carregados."
+            }
+            delay(3000)
+            _syncMessage.value = null
+        }
+    }
+
+    fun createProfile(profile: MouseProfile, onComplete: (Boolean) -> Unit = {}) {
+        viewModelScope.launch {
+            val result = profileRepository?.createProfile(profile)
+            onComplete(result?.isSuccess == true)
+        }
+    }
+
+    fun updateProfile(profile: MouseProfile, onComplete: (Boolean) -> Unit = {}) {
+        viewModelScope.launch {
+            val result = profileRepository?.updateProfile(profile)
+            onComplete(result?.isSuccess == true)
+        }
+    }
+
+    fun deleteProfile(profileId: String, onComplete: (Boolean) -> Unit = {}) {
+        viewModelScope.launch {
+            val result = profileRepository?.deleteProfile(profileId)
+            onComplete(result?.isSuccess == true)
+        }
+    }
+
+    fun executeMacro(macro: MacroItem) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val cmd = mapOf(
+                "type" to "macro",
+                "action" to macro.action,
+                "keys" to macro.keys
+            )
+            networkManager?.sendJsonCommand(cmd)
+        }
+    }
+
+    private fun sendLaserConfig(color: String, style: String, size: Int) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val jsonCmd = mapOf(
+                "type" to "laser",
+                "action" to "enable",
+                "color" to color,
+                "style" to style,
+                "size" to size
+            )
+            networkManager?.sendJsonCommand(jsonCmd)
+        }
     }
 
     fun getNetworkManager() = networkManager
@@ -109,24 +347,33 @@ class AirMouseViewModel : ViewModel() {
     // Envia movimento de touchpad diretamente sem esperar pelo loop
     fun sendTouchDelta(dx: Float, dy: Float) {
         viewModelScope.launch(Dispatchers.IO) {
-            val cursorDx = (dx * _sensitivity.value).toInt()
-            val cursorDy = (dy * _sensitivity.value).toInt()
+            val cursorDx = (dx * _sensitivity.value * TOUCHPAD_SCALE).toInt()
+            val cursorDy = (dy * _sensitivity.value * TOUCHPAD_SCALE).toInt()
             if (cursorDx != 0 || cursorDy != 0) {
                 networkManager?.sendCommand("m$cursorDx,$cursorDy")
             }
         }
     }
 
+    /** Guarda IP e porta para serem pré-preenchidos na próxima sessão */
+    fun saveServerCredentials(ip: String, port: String) {
+        _savedServerIp.value = ip
+        _savedServerPort.value = port
+        preferencesManager?.serverIp = ip
+        preferencesManager?.serverPort = port
+    }
+
     fun toggleLaser() {
         _laserEnabled.value = !_laserEnabled.value
         viewModelScope.launch(Dispatchers.IO) {
             if (_laserEnabled.value) {
-                // Enviar comando JSON para ativar laser com cor
+                // Enviar comando JSON para ativar laser com cor e estilo
                 val jsonCmd = mapOf(
                     "type" to "laser",
                     "action" to "enable",
                     "color" to _laserColor.value,
-                    "length" to 100
+                    "style" to _laserStyle.value,
+                    "size" to (_activeProfile.value?.laser?.size ?: 12)
                 )
                 networkManager?.sendJsonCommand(jsonCmd)
             } else {
@@ -288,7 +535,7 @@ class AirMouseViewModel : ViewModel() {
                         // Modo Ponteiro: apontar o telemóvel no ar (tipo comando / laser pointer)
                         sensorManager?.gyroscopeData?.value?.let { gyro ->
                             if (_isConnected.value) {
-                                val deadZoneGyro = 0.06f // Filtra micro-tremores normais da mão
+                                val deadZoneGyro = 0.04f // Filtra micro-tremores normais da mão
 
                                 // Apontar para a direita / esquerda (yaw):
                                 // Virar à direita = -gyro.z
@@ -301,9 +548,9 @@ class AirMouseViewModel : ViewModel() {
                                 val rawPitch = -gyro.x
                                 val pitch = if (Math.abs(rawPitch) > deadZoneGyro) rawPitch else 0f
 
-                                // Escala suave e precisa (movimento relativo, sem saltos)
-                                val dx = (yaw * _sensitivity.value * 12f).toInt()
-                                val dy = (pitch * _sensitivity.value * 12f).toInt()
+                                // Escala aumentada para 18f (era 12f) — mais responsivo
+                                val dx = (yaw * _sensitivity.value * 18f).toInt()
+                                val dy = (pitch * _sensitivity.value * 18f).toInt()
 
                                 if (dx != 0 || dy != 0) {
                                     withContext(Dispatchers.IO) {

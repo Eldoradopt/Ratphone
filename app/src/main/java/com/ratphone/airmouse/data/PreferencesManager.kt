@@ -15,16 +15,20 @@ class PreferencesManager(context: Context) {
         private const val KEY_LANGUAGE = "language"
         private const val KEY_SCROLL_SENSITIVITY = "scroll_sensitivity"
         private const val KEY_LASER_COLOR = "laser_color"
+        private const val KEY_SERVER_IP = "server_ip"
+        private const val KEY_SERVER_PORT = "server_port"
 
-        // Valores padrão
-        const val DEFAULT_SENSITIVITY = 1.0f
+        // Valores padrão melhorados
+        const val DEFAULT_SENSITIVITY = 1.5f       // era 1.0f — mais responsivo
         const val DEFAULT_SCROLL_SENSITIVITY = 1.0f
-        const val DEFAULT_UPDATE_RATE = 30
+        const val DEFAULT_UPDATE_RATE = 60          // era 30 — 60 FPS
         const val DEFAULT_DEAD_ZONE = 0.5f
         const val DEFAULT_SMOOTHING = 0.8f
         const val DEFAULT_THEME = "system"
         const val DEFAULT_LANGUAGE = "system"
         const val DEFAULT_LASER_COLOR = "#FF0000"  // Vermelho
+        const val DEFAULT_SERVER_IP = ""
+        const val DEFAULT_SERVER_PORT = "5000"
     }
 
     var sensitivity: Float
@@ -59,6 +63,14 @@ class PreferencesManager(context: Context) {
         get() = prefs.getString(KEY_LASER_COLOR, DEFAULT_LASER_COLOR) ?: DEFAULT_LASER_COLOR
         set(value) = prefs.edit().putString(KEY_LASER_COLOR, value).apply()
 
+    var serverIp: String
+        get() = prefs.getString(KEY_SERVER_IP, DEFAULT_SERVER_IP) ?: DEFAULT_SERVER_IP
+        set(value) = prefs.edit().putString(KEY_SERVER_IP, value).apply()
+
+    var serverPort: String
+        get() = prefs.getString(KEY_SERVER_PORT, DEFAULT_SERVER_PORT) ?: DEFAULT_SERVER_PORT
+        set(value) = prefs.edit().putString(KEY_SERVER_PORT, value).apply()
+
     fun resetToDefaults() {
         prefs.edit()
             .putFloat(KEY_SENSITIVITY, DEFAULT_SENSITIVITY)
@@ -69,6 +81,7 @@ class PreferencesManager(context: Context) {
             .putString(KEY_THEME, DEFAULT_THEME)
             .putString(KEY_LANGUAGE, DEFAULT_LANGUAGE)
             .putString(KEY_LASER_COLOR, DEFAULT_LASER_COLOR)
+            // Nota: serverIp e serverPort não são resetados — são configurações de rede
             .apply()
     }
 }

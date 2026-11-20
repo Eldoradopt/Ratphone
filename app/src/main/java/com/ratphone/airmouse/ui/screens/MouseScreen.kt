@@ -1,11 +1,17 @@
 package com.ratphone.airmouse.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -29,6 +35,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ratphone.airmouse.NetworkManager
 import com.ratphone.airmouse.R
 import com.ratphone.airmouse.SensorManager
+import com.ratphone.airmouse.data.model.UserButton
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -44,7 +51,15 @@ fun MouseScreen(
     showLaserToggle: Boolean = false,
     laserEnabled: Boolean = false,
     onToggleLaser: () -> Unit = {},
-    isPointerMode: Boolean = false
+    isPointerMode: Boolean = false,
+    // Gestor Livre de Layout:
+    centerMode: String = "GYRO", // "GYRO", "TOUCHPAD", "BUTTONS", "EMPTY"
+    clicksPosition: String = "BOTTOM", // "TOP" (amarelo), "BOTTOM", "HIDDEN"
+    sideStripPosition: String = "NONE", // "SIDE_LEFT" (azul), "SIDE_RIGHT", "NONE"
+    customButtons: List<UserButton> = emptyList(),
+    onExecuteUserButton: (UserButton) -> Unit = {},
+    onTouchDelta: (Float, Float) -> Unit = { _, _ -> },
+    onEditLayoutClick: () -> Unit = {}
 ) {
     val haptic = LocalHapticFeedback.current
     val accelData by (sensorManager?.linearAccelData ?: sensorManager?.accelerometerData)
@@ -56,221 +71,33 @@ fun MouseScreen(
     var isLeftPressed by remember { mutableStateOf(false) }
     var isRightPressed by remember { mutableStateOf(false) }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        // 1. Barra de Conexão Superior
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(
-                containerColor = when (connectionState) {
-                    is NetworkManager.ConnectionState.Connected -> Color(0xFF2E7D32)
-                    is NetworkManager.ConnectionState.Connecting -> Color(0xFFF57C00)
-                    else -> MaterialTheme.colorScheme.surfaceVariant
-                }
+    // Separar botões atribuídos às zonas laterais e inferiores
+    val sideButtons = remember(customButtons, sideStripPosition) {
+        if (sideStripPosition == "SIDE_LEFT" || sideStripPosition == "SIDE_RIGHT") {
+            val list = customButtons.filter { it.zone == sideStripPosition || it.zone == "SIDE_LEFT" }
+            if (list.isNotEmpty()) list else listOf(
+                UserButton("v1", "Vol +", "macro", "media", listOf("volup"), "volume", "#2196F3"),
+                UserButton("v2", "Vol -", "macro", "media", listOf("voldown"), "volume", "#2196F3"),
+                UserButton("v3", "Mute", "macro", "media", listOf("volmute"), "volume", "#F44336"),
+                UserButton("v4", "Play", "macro", "media", listOf("playpause"), "media", "#4CAF50")
             )
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(10.dp)
-                            .clip(CircleShape)
-                            .background(if (isConnected) Color(0xFF69F0AE) else Color(0xFFFF5252))
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text(
-                        text = when (connectionState) {
-                            is NetworkManager.ConnectionState.Connected ->
-                                stringResource(R.string.connected, connectionState.host)
-                            is NetworkManager.ConnectionState.Connecting ->
-                                stringResource(R.string.connecting)
-                            else -> stringResource(R.string.disconnected)
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (isConnected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+        } else emptyList()
+    }
 
-                Button(
-                    onClick = if (isConnected) onDisconnect else onConnect,
-                    shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (isConnected) Color(0xFFD32F2F) else MaterialTheme.colorScheme.primary
-                    )
-                ) {
-                    Text(
-                        text = if (isConnected) stringResource(R.string.disconnect) else stringResource(R.string.connect),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-        }
+    val bottomButtons = remember(customButtons) {
+        customButtons.filter { it.zone == "BOTTOM" || it.zone == "MAIN" }
+    }
 
-        // 2. VISUALIZADOR HUD DE MOVIMENTO / SENSOR
-        Card(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
-            shape = RoundedCornerShape(24.dp),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
-            ),
-            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(16.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                // Fundo do Visualizador Radar / Giroscópio
-                val primaryColor = MaterialTheme.colorScheme.primary
-                val outlineColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
-                val isLaser = laserEnabled && isPointerMode
-
-                // Coordenadas animadas do radar
-                val targetX = if (isPointerMode) -gyroData.z * 35f else accelData.x * 25f
-                val targetY = if (isPointerMode) -gyroData.x * 35f else -accelData.y * 25f
-
-                val animatedDotX by animateFloatAsState(targetValue = targetX.coerceIn(-100f, 100f), label = "dotX")
-                val animatedDotY by animateFloatAsState(targetValue = targetY.coerceIn(-100f, 100f), label = "dotY")
-
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val center = Offset(size.width / 2f, size.height / 2f)
-                    val maxRadius = minOf(size.width, size.height) * 0.42f
-
-                    // Círculos concêntricos de mira
-                    drawCircle(color = outlineColor, radius = maxRadius, center = center, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.5f))
-                    drawCircle(color = outlineColor, radius = maxRadius * 0.66f, center = center, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.5f))
-                    drawCircle(color = outlineColor, radius = maxRadius * 0.33f, center = center, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.5f))
-
-                    // Linhas de eixo
-                    drawLine(color = outlineColor, start = Offset(center.x, center.y - maxRadius), end = Offset(center.x, center.y + maxRadius), strokeWidth = 1.5f)
-                    drawLine(color = outlineColor, start = Offset(center.x - maxRadius, center.y), end = Offset(center.x + maxRadius, center.y), strokeWidth = 1.5f)
-
-                    // Ponto indicador ativo de movimento
-                    val dotColor = if (isLaser) Color.Red else primaryColor
-                    val dotCenter = Offset(center.x + animatedDotX, center.y + animatedDotY)
-
-                    // Brilho do ponto
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(dotColor.copy(alpha = 0.6f), Color.Transparent),
-                            center = dotCenter,
-                            radius = 28f
-                        ),
-                        radius = 28f,
-                        center = dotCenter
-                    )
-                    drawCircle(color = dotColor, radius = 9f, center = dotCenter)
-                }
-
-                // Informações e modo no topo do card
-                Column(
-                    modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.SpaceBetween,
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    // Badge do modo ativo
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        border = androidx.compose.foundation.BorderStroke(1.dp, outlineColor)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                imageVector = if (isPointerMode) Icons.Default.Navigation else Icons.Default.Mouse,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = if (isPointerMode) stringResource(R.string.mode_pointer) else stringResource(R.string.mode_rat),
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                    }
-
-                    // Seletor de Laser no modo Ponteiro
-                    if (showLaserToggle && isConnected) {
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
-                            border = androidx.compose.foundation.BorderStroke(
-                                1.dp,
-                                if (laserEnabled) Color.Red.copy(alpha = 0.5f) else outlineColor
-                            )
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        imageVector = Icons.Default.Flare,
-                                        contentDescription = null,
-                                        tint = if (laserEnabled) Color.Red else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = stringResource(R.string.laser_pointer),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (laserEnabled) Color.Red else MaterialTheme.colorScheme.onSurface
-                                    )
-                                }
-                                Switch(
-                                    checked = laserEnabled,
-                                    onCheckedChange = { onToggleLaser() },
-                                    thumbContent = if (laserEnabled) {
-                                        { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(12.dp)) }
-                                    } else null
-                                )
-                            }
-                        }
-                    } else {
-                        // Dica de uso
-                        Text(
-                            text = if (isPointerMode) "Aponte o telemóvel para o ecrã" else "Arraste o telemóvel na mesa",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
-                        )
-                    }
-                }
-            }
-        }
-
-        // 3. BOTÕES ERGONÓMICOS DO RATO (Left & Right Click)
+    // Componente: Botões de Clique Esquerdo e Direito (Caixas Amarelas ou Padrão)
+    @Composable
+    fun ClicksBar(modifier: Modifier = Modifier, height: Int = 85) {
         Row(
-            modifier = Modifier
+            modifier = modifier
                 .fillMaxWidth()
-                .height(90.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                .height(height.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Botão Esquerdo
+            // Clique Esquerdo
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -303,9 +130,9 @@ fun MouseScreen(
                         imageVector = Icons.Default.TouchApp,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(28.dp)
+                        modifier = Modifier.size(26.dp)
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(3.dp))
                     Text(
                         text = stringResource(R.string.left_click),
                         fontSize = 15.sp,
@@ -315,7 +142,7 @@ fun MouseScreen(
                 }
             }
 
-            // Botão Direito
+            // Clique Direito
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -348,9 +175,9 @@ fun MouseScreen(
                         imageVector = Icons.Default.Mouse,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.secondary,
-                        modifier = Modifier.size(28.dp)
+                        modifier = Modifier.size(26.dp)
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(3.dp))
                     Text(
                         text = stringResource(R.string.right_click),
                         fontSize = 15.sp,
@@ -360,8 +187,394 @@ fun MouseScreen(
                 }
             }
         }
+    }
 
-        // 4. Botão Recentrar
+    // Componente: Faixa Lateral Vertical (Caixa Azul)
+    @Composable
+    fun SideStrip() {
+        Card(
+            shape = RoundedCornerShape(18.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f)),
+            modifier = Modifier
+                .width(56.dp)
+                .fillMaxHeight()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(vertical = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.SpaceEvenly
+            ) {
+                sideButtons.forEach { btn ->
+                    IconButton(
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onExecuteUserButton(btn)
+                        },
+                        enabled = isConnected
+                    ) {
+                        Icon(
+                            imageVector = when (btn.keys.firstOrNull()) {
+                                "volup" -> Icons.Default.VolumeUp
+                                "voldown" -> Icons.Default.VolumeDown
+                                "volmute" -> Icons.Default.VolumeMute
+                                "playpause" -> Icons.Default.PlayArrow
+                                else -> Icons.Default.FlashOn
+                            },
+                            contentDescription = btn.label,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        // 1. Barra Superior com Conexão e Botão "Editar Layout" (✏️)
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = when (connectionState) {
+                    is NetworkManager.ConnectionState.Connected -> Color(0xFF2E7D32)
+                    is NetworkManager.ConnectionState.Connecting -> Color(0xFFF57C00)
+                    else -> MaterialTheme.colorScheme.surfaceVariant
+                }
+            )
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(10.dp)
+                            .clip(CircleShape)
+                            .background(if (isConnected) Color(0xFF69F0AE) else Color(0xFFFF5252))
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = when (connectionState) {
+                            is NetworkManager.ConnectionState.Connected ->
+                                stringResource(R.string.connected, connectionState.host)
+                            is NetworkManager.ConnectionState.Connecting ->
+                                stringResource(R.string.connecting)
+                            else -> stringResource(R.string.disconnected)
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (isConnected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    // Botão rápido para abrir o Editor de Layout Livre
+                    IconButton(
+                        onClick = onEditLayoutClick,
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Edit,
+                            contentDescription = "Editar Layout Livre",
+                            tint = if (isConnected) Color.White else MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+
+                    Button(
+                        onClick = if (isConnected) onDisconnect else onConnect,
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (isConnected) Color(0xFFD32F2F) else MaterialTheme.colorScheme.primary
+                        )
+                    ) {
+                        Text(
+                            text = if (isConnected) stringResource(R.string.disconnect) else stringResource(R.string.connect),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        }
+
+        // 2. CLIQUES NO TOPO (Se o utilizador tiver escolhido "TOP" - Caixas Amarelas)
+        if (clicksPosition == "TOP") {
+            ClicksBar(height = 76)
+        }
+
+        // 3. ZONA CENTRAL DINÂMICA (Conforme escolha do utilizador: GYRO, TOUCHPAD, BUTTONS ou vazio)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            // Faixa Lateral Esquerda (Caixa Azul)
+            if (sideStripPosition == "SIDE_LEFT") {
+                SideStrip()
+            }
+
+            // Bloco Central
+            Card(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight(),
+                shape = RoundedCornerShape(22.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                )
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(12.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    val primaryColor = MaterialTheme.colorScheme.primary
+                    val outlineColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
+                    val isLaser = laserEnabled && isPointerMode
+
+                    when (centerMode) {
+                        "GYRO" -> {
+                            // Modo 1: Radar do Giroscópio
+                            val targetX = if (isPointerMode) -gyroData.z * 35f else accelData.x * 25f
+                            val targetY = if (isPointerMode) -gyroData.x * 35f else -accelData.y * 25f
+                            val animatedDotX by animateFloatAsState(targetValue = targetX.coerceIn(-100f, 100f), label = "dotX")
+                            val animatedDotY by animateFloatAsState(targetValue = targetY.coerceIn(-100f, 100f), label = "dotY")
+
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                val center = Offset(size.width / 2f, size.height / 2f)
+                                val maxRadius = minOf(size.width, size.height) * 0.40f
+
+                                drawCircle(color = outlineColor, radius = maxRadius, center = center, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.5f))
+                                drawCircle(color = outlineColor, radius = maxRadius * 0.66f, center = center, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.5f))
+                                drawCircle(color = outlineColor, radius = maxRadius * 0.33f, center = center, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.5f))
+
+                                drawLine(color = outlineColor, start = Offset(center.x, center.y - maxRadius), end = Offset(center.x, center.y + maxRadius), strokeWidth = 1.5f)
+                                drawLine(color = outlineColor, start = Offset(center.x - maxRadius, center.y), end = Offset(center.x + maxRadius, center.y), strokeWidth = 1.5f)
+
+                                val dotColor = if (isLaser) Color.Red else primaryColor
+                                val dotCenter = Offset(center.x + animatedDotX, center.y + animatedDotY)
+
+                                drawCircle(
+                                    brush = Brush.radialGradient(
+                                        colors = listOf(dotColor.copy(alpha = 0.6f), Color.Transparent),
+                                        center = dotCenter,
+                                        radius = 26f
+                                    ),
+                                    radius = 26f,
+                                    center = dotCenter
+                                )
+                                drawCircle(color = dotColor, radius = 8f, center = dotCenter)
+                            }
+                        }
+
+                        "TOUCHPAD" -> {
+                            // Modo 2: Área Táctil Útil (sem deixar o ecrã vazio!)
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(MaterialTheme.colorScheme.surface)
+                                    .pointerInput(Unit) {
+                                        detectDragGestures { change, dragAmount ->
+                                            change.consume()
+                                            onTouchDelta(dragAmount.x, dragAmount.y)
+                                        }
+                                    }
+                                    .pointerInput(Unit) {
+                                        detectTapGestures(
+                                            onTap = {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                onLeftClick()
+                                            },
+                                            onLongPress = {
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                onRightClick()
+                                            }
+                                        )
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Icon(
+                                        imageVector = Icons.Default.Gesture,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
+                                        modifier = Modifier.size(42.dp)
+                                    )
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Text(
+                                        text = "Superfície Touchpad Táctil",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                                    )
+                                    Text(
+                                        text = "Arraste para mover • Toque para clicar",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f)
+                                    )
+                                }
+                            }
+                        }
+
+                        "BUTTONS" -> {
+                            // Modo 3: Grelha de Botões Grandes no centro
+                            LazyVerticalGrid(
+                                columns = GridCells.Fixed(2),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxSize()
+                            ) {
+                                items(customButtons) { btn ->
+                                    Button(
+                                        onClick = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            onExecuteUserButton(btn)
+                                        },
+                                        enabled = isConnected,
+                                        shape = RoundedCornerShape(14.dp),
+                                        modifier = Modifier.height(64.dp),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = MaterialTheme.colorScheme.surfaceVariant
+                                        )
+                                    ) {
+                                        Text(text = btn.label, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                                    }
+                                }
+                            }
+                        }
+
+                        else -> {
+                            // Modo 4: Limpo / Minimalista (Sem Radar)
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (isPointerMode) Icons.Default.Navigation else Icons.Default.Mouse,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
+                                    modifier = Modifier.size(54.dp)
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Text(
+                                    text = if (isPointerMode) "Modo Apontador (Minimalista)" else "Modo Rato (Minimalista)",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f),
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                        }
+                    }
+
+                    // Cabeçalho e Controlo do Laser
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.SpaceBetween,
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = androidx.compose.foundation.BorderStroke(1.dp, outlineColor)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (isPointerMode) Icons.Default.Navigation else Icons.Default.Mouse,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = if (isPointerMode) stringResource(R.string.mode_pointer) else stringResource(R.string.mode_rat),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+
+                        if (showLaserToggle && isConnected) {
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
+                                border = androidx.compose.foundation.BorderStroke(
+                                    1.dp,
+                                    if (laserEnabled) Color.Red.copy(alpha = 0.5f) else outlineColor
+                                )
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                            imageVector = Icons.Default.Flare,
+                                            contentDescription = null,
+                                            tint = if (laserEnabled) Color.Red else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = stringResource(R.string.laser_pointer),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (laserEnabled) Color.Red else MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                    Switch(
+                                        checked = laserEnabled,
+                                        onCheckedChange = { onToggleLaser() },
+                                        thumbContent = if (laserEnabled) {
+                                            { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(12.dp)) }
+                                        } else null
+                                    )
+                                }
+                            }
+                        } else {
+                            Text(
+                                text = if (isPointerMode) "Aponte o telemóvel para o ecrã" else "Arraste o telemóvel na mesa",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Faixa Lateral Direita (opcional)
+            if (sideStripPosition == "SIDE_RIGHT") {
+                SideStrip()
+            }
+        }
+
+        // 4. CLIQUES EMBAIXO (Se o utilizador tiver escolhido "BOTTOM")
+        if (clicksPosition == "BOTTOM") {
+            ClicksBar(height = 78)
+        }
+
+        // 5. Botão Recentrar
         Button(
             onClick = {
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -370,15 +583,44 @@ fun MouseScreen(
             enabled = isConnected,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(48.dp),
-            shape = RoundedCornerShape(14.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.tertiary
-            )
+                .height(44.dp),
+            shape = RoundedCornerShape(12.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.tertiary)
         ) {
-            Icon(Icons.Default.FilterCenterFocus, contentDescription = null, modifier = Modifier.size(20.dp))
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(stringResource(R.string.recenter), fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Icon(Icons.Default.FilterCenterFocus, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(stringResource(R.string.recenter), fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        }
+
+        // 6. Botões Rápidos e Macros Inferiores
+        if (bottomButtons.isNotEmpty()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                bottomButtons.take(4).forEach { btn ->
+                    OutlinedButton(
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onExecuteUserButton(btn)
+                        },
+                        enabled = isConnected,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(38.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(containerColor = MaterialTheme.colorScheme.surface)
+                    ) {
+                        Text(
+                            text = btn.label,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
         }
     }
 }

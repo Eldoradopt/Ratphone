@@ -10,6 +10,9 @@
     <!-- Permissão de Câmera para QR Code -->
     <uses-permission android:name="android.permission.CAMERA" />
 
+    <!-- Manter ecrã ligado enquanto a app está em uso -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
     <application
         android:allowBackup="true"
         android:icon="@mipmap/ratpad"
@@ -21,10 +24,18 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:theme="@style/Theme.AirMouse">
+            android:theme="@style/Theme.AirMouse"
+            android:keepScreenOn="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- Deep link para QR Code: ratphone://connect?ip=X&port=Y -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="ratphone" android:host="connect" />
             </intent-filter>
         </activity>
     </application>
