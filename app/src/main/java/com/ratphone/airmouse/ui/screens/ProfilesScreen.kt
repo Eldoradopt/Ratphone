@@ -2,6 +2,7 @@ package com.ratphone.airmouse.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -337,9 +338,11 @@ fun ProfileCard(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Badges informativas do layout e configurações
+            // Badges informativas do layout e configurações (com scroll horizontal para nunca quebrar texto verticalmente)
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 SettingBadge(
@@ -350,7 +353,7 @@ fun ProfileCard(
                     label = "Centro",
                     value = when (profile.layout.centerMode) {
                         "GYRO" -> "Radar Giro"
-                        "TOUCHPAD" -> "Touchpad"
+                        "TOUCHPAD" -> "Painel Táctil"
                         "BUTTONS" -> "Grelha Botões"
                         else -> "Limpo"
                     }
@@ -383,8 +386,21 @@ fun SettingBadge(label: String, value: String) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(3.dp)
         ) {
-            Text(text = "$label:", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(text = value, fontSize = 9.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+            Text(
+                text = "$label:",
+                fontSize = 9.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false
+            )
+            Text(
+                text = value,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                softWrap = false
+            )
         }
     }
 }
@@ -402,6 +418,7 @@ fun ProfileFullEditorDialog(
     var name by remember { mutableStateOf(profile?.name ?: "") }
     var description by remember { mutableStateOf(profile?.description ?: "") }
     var icon by remember { mutableStateOf(profile?.icon ?: "mouse") }
+    var targetMode by remember { mutableStateOf(profile?.targetMode ?: if (profile?.icon == "gaming") "GAMEPAD" else if (profile?.icon == "presentation") "POINTER" else "RAT") }
     var accentColor by remember { mutableStateOf(profile?.accentColor ?: "#1E88E5") }
     var sensitivity by remember { mutableFloatStateOf(profile?.settings?.sensitivity ?: 1.5f) }
     var laserStyle by remember { mutableStateOf(profile?.laser?.style ?: "dot") }
@@ -503,8 +520,30 @@ fun ProfileFullEditorDialog(
                     icons.forEach { (key, label) ->
                         FilterChip(
                             selected = icon == key,
-                            onClick = { icon = key },
+                            onClick = { 
+                                icon = key 
+                                if (key == "gaming") targetMode = "GAMEPAD"
+                                else if (key == "presentation") targetMode = "POINTER"
+                            },
                             label = { Text(label, fontSize = 11.sp) }
+                        )
+                    }
+                }
+
+                Text(text = "Ecrã / Modo ao Ativar:", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    val modes = listOf(
+                        "RAT" to "🐭 Rato",
+                        "POINTER" to "🎯 Apontador",
+                        "GAMEPAD" to "🕹️ Comando",
+                        "TOUCHPAD" to "🖐️ Táctil"
+                    )
+                    modes.forEach { (mKey, mLabel) ->
+                        FilterChip(
+                            selected = targetMode == mKey,
+                            onClick = { targetMode = mKey },
+                            label = { Text(mLabel, fontSize = 9.5.sp) },
+                            modifier = Modifier.weight(1f)
                         )
                     }
                 }
@@ -551,28 +590,34 @@ fun ProfileFullEditorDialog(
                     )
                 }
 
-                // Área Central
+                // Área Central (2 linhas de 2 opções para evitar quebra vertical em ecrãs estreitos)
                 Text(text = "2. Conteúdo da Área Central:", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     FilterChip(
                         selected = centerMode == "GYRO",
                         onClick = { centerMode = "GYRO" },
-                        label = { Text("Radar Giro", fontSize = 10.sp) }
+                        label = { Text("Radar Giro", fontSize = 11.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth()) },
+                        modifier = Modifier.weight(1f)
                     )
                     FilterChip(
                         selected = centerMode == "TOUCHPAD",
                         onClick = { centerMode = "TOUCHPAD" },
-                        label = { Text("Touchpad", fontSize = 10.sp) }
+                        label = { Text("Painel Táctil", fontSize = 11.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth()) },
+                        modifier = Modifier.weight(1f)
                     )
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     FilterChip(
                         selected = centerMode == "BUTTONS",
                         onClick = { centerMode = "BUTTONS" },
-                        label = { Text("Grelha", fontSize = 10.sp) }
+                        label = { Text("Grelha Botões", fontSize = 11.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth()) },
+                        modifier = Modifier.weight(1f)
                     )
                     FilterChip(
                         selected = centerMode == "EMPTY",
                         onClick = { centerMode = "EMPTY" },
-                        label = { Text("Limpo", fontSize = 10.sp) }
+                        label = { Text("Limpo (Vazio)", fontSize = 11.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth()) },
+                        modifier = Modifier.weight(1f)
                     )
                 }
 
@@ -683,6 +728,7 @@ fun ProfileFullEditorDialog(
                         description = description.trim(),
                         icon = icon,
                         accentColor = accentColor,
+                        targetMode = targetMode,
                         settings = MouseDpiSettings(sensitivity = sensitivity, updateRate = 60),
                         laser = LaserSettings(style = laserStyle, color = laserColor, size = 14),
                         layout = LayoutSettings(
@@ -690,7 +736,8 @@ fun ProfileFullEditorDialog(
                             clicksPosition = clicksPosition,
                             sideStripPosition = sideStripPosition,
                             showRecenter = showVol,
-                            customButtons = profile?.layout?.customButtons ?: LayoutSettings.defaultCustomButtons()
+                            customButtons = profile?.layout?.customButtons ?: LayoutSettings.defaultCustomButtons(),
+                            gamepadMapping = profile?.layout?.gamepadMapping ?: com.ratphone.airmouse.data.model.GamepadKeyMapping.defaultWasd()
                         ),
                         macros = currentMacros
                     )

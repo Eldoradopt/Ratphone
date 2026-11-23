@@ -126,6 +126,7 @@ class InputController:
     def __init__(self):
         self.is_windows = IS_WINDOWS
         self._button_states = {"left": False, "right": False, "middle": False}
+        self._pressed_keys = set()
 
     def move_rel(self, dx: int, dy: int):
         """Send relative mouse movement with near-zero latency"""
@@ -396,8 +397,184 @@ class InputController:
             except Exception:
                 pass
 
+    def key_down(self, key: str):
+        """Press and hold a key down (for continuous game movements like WASD/Sprint).
+        On Windows uses SendInput with proper VK codes and KEYEVENTF_EXTENDEDKEY for arrow keys.
+        """
+        norm_key = key.lower().strip()
+        if not norm_key:
+            return
+
+        if self.is_windows:
+            # Map key name → (vk_code, needs_extended_flag)
+            VK_MAP = {
+                "up":          (0x26, True),
+                "arrowup":     (0x26, True),
+                "arrow_up":    (0x26, True),
+                "down":        (0x28, True),
+                "arrowdown":   (0x28, True),
+                "arrow_down":  (0x28, True),
+                "left":        (0x25, True),
+                "arrowleft":   (0x25, True),
+                "arrow_left":  (0x25, True),
+                "right":       (0x27, True),
+                "arrowright":  (0x27, True),
+                "arrow_right": (0x27, True),
+                "space":     (0x20, False),
+                "shift":     (0x10, False),
+                "lshift":    (0xA0, False),
+                "rshift":    (0xA1, False),
+                "ctrl":      (0x11, False),
+                "lctrl":     (0xA2, False),
+                "rctrl":     (0xA3, False),
+                "alt":       (0x12, False),
+                "lalt":      (0xA4, False),
+                "ralt":      (0xA5, True),
+                "enter":     (0x0D, False),
+                "esc":       (0x1B, False),
+                "tab":       (0x09, False),
+                "backspace": (0x08, False),
+                "delete":    (0x2E, True),
+                "home":      (0x24, True),
+                "end":       (0x23, True),
+                "pageup":    (0x21, True),
+                "pagedown":  (0x22, True),
+                "insert":    (0x2D, True),
+                "f1":  (0x70, False), "f2":  (0x71, False),
+                "f3":  (0x72, False), "f4":  (0x73, False),
+                "f5":  (0x74, False), "f6":  (0x75, False),
+                "f7":  (0x76, False), "f8":  (0x77, False),
+                "f9":  (0x78, False), "f10": (0x79, False),
+                "f11": (0x7A, False), "f12": (0x7B, False),
+                # Letters a-z → VK codes 0x41-0x5A
+                **{chr(c): (0x41 + (c - ord('a')), False) for c in range(ord('a'), ord('z') + 1)},
+                # Digits 0-9 → VK codes 0x30-0x39
+                **{str(d): (0x30 + d, False) for d in range(10)},
+            }
+            entry = VK_MAP.get(norm_key)
+            if entry:
+                vk, extended = entry
+                scan = user32.MapVirtualKeyW(vk, 0)
+                flags = KEYEVENTF_EXTENDEDKEY if extended else 0
+                inp = INPUT(type=INPUT_KEYBOARD)
+                inp.ki.wVk = vk
+                inp.ki.wScan = scan
+                inp.ki.dwFlags = flags
+                inp.ki.time = 0
+                inp.ki.dwExtraInfo = 0
+                SendInput(1, ctypes.byref(inp), ctypes.sizeof(INPUT))
+                self._pressed_keys.add(norm_key)
+                if pyautogui:
+                    try:
+                        pyautogui.keyDown(norm_key)
+                    except Exception:
+                        pass
+                return
+            # Fallback for unmapped keys: try pyautogui
+            if pyautogui:
+                try:
+                    pyautogui.keyDown(norm_key)
+                    self._pressed_keys.add(norm_key)
+                except Exception:
+                    pass
+        else:
+            if pyautogui:
+                try:
+                    pyautogui.keyDown(norm_key)
+                    self._pressed_keys.add(norm_key)
+                except Exception:
+                    pass
+
+    def key_up(self, key: str):
+        """Release a held key.
+        On Windows uses SendInput with KEYEVENTF_KEYUP and proper VK/extended codes.
+        """
+        norm_key = key.lower().strip()
+        if not norm_key:
+            return
+        self._pressed_keys.discard(norm_key)
+
+        if self.is_windows:
+            VK_MAP = {
+                "up":          (0x26, True),
+                "arrowup":     (0x26, True),
+                "arrow_up":    (0x26, True),
+                "down":        (0x28, True),
+                "arrowdown":   (0x28, True),
+                "arrow_down":  (0x28, True),
+                "left":        (0x25, True),
+                "arrowleft":   (0x25, True),
+                "arrow_left":  (0x25, True),
+                "right":       (0x27, True),
+                "arrowright":  (0x27, True),
+                "arrow_right": (0x27, True),
+                "space":     (0x20, False),
+                "shift":     (0x10, False),
+                "lshift":    (0xA0, False),
+                "rshift":    (0xA1, False),
+                "ctrl":      (0x11, False),
+                "lctrl":     (0xA2, False),
+                "rctrl":     (0xA3, False),
+                "alt":       (0x12, False),
+                "lalt":      (0xA4, False),
+                "ralt":      (0xA5, True),
+                "enter":     (0x0D, False),
+                "esc":       (0x1B, False),
+                "tab":       (0x09, False),
+                "backspace": (0x08, False),
+                "delete":    (0x2E, True),
+                "home":      (0x24, True),
+                "end":       (0x23, True),
+                "pageup":    (0x21, True),
+                "pagedown":  (0x22, True),
+                "insert":    (0x2D, True),
+                "f1":  (0x70, False), "f2":  (0x71, False),
+                "f3":  (0x72, False), "f4":  (0x73, False),
+                "f5":  (0x74, False), "f6":  (0x75, False),
+                "f7":  (0x76, False), "f8":  (0x77, False),
+                "f9":  (0x78, False), "f10": (0x79, False),
+                "f11": (0x7A, False), "f12": (0x7B, False),
+                **{chr(c): (0x41 + (c - ord('a')), False) for c in range(ord('a'), ord('z') + 1)},
+                **{str(d): (0x30 + d, False) for d in range(10)},
+            }
+            entry = VK_MAP.get(norm_key)
+            if entry:
+                vk, extended = entry
+                scan = user32.MapVirtualKeyW(vk, 0)
+                flags = KEYEVENTF_KEYUP | (KEYEVENTF_EXTENDEDKEY if extended else 0)
+                inp = INPUT(type=INPUT_KEYBOARD)
+                inp.ki.wVk = vk
+                inp.ki.wScan = scan
+                inp.ki.dwFlags = flags
+                inp.ki.time = 0
+                inp.ki.dwExtraInfo = 0
+                SendInput(1, ctypes.byref(inp), ctypes.sizeof(INPUT))
+                if pyautogui:
+                    try:
+                        pyautogui.keyUp(norm_key)
+                    except Exception:
+                        pass
+                return
+            if pyautogui:
+                try:
+                    pyautogui.keyUp(norm_key)
+                except Exception:
+                    pass
+        else:
+            if pyautogui:
+                try:
+                    pyautogui.keyUp(norm_key)
+                except Exception:
+                    pass
+
     def release_all(self):
-        """Release any stuck mouse buttons"""
+        """Release any stuck mouse buttons and held keys"""
         for btn, is_down in list(self._button_states.items()):
             if is_down:
                 self.mouse_up(btn)
+        for k in list(self._pressed_keys):
+            try:
+                self.key_up(k)
+            except Exception:
+                pass
+        self._pressed_keys.clear()

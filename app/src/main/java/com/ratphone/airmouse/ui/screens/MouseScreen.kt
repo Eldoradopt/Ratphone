@@ -51,6 +51,10 @@ fun MouseScreen(
     showLaserToggle: Boolean = false,
     laserEnabled: Boolean = false,
     onToggleLaser: () -> Unit = {},
+    laserColor: String = "#FF0000",
+    onLaserColorChange: (String) -> Unit = {},
+    laserStyle: String = "dot",
+    onLaserStyleChange: (String) -> Unit = {},
     isPointerMode: Boolean = false,
     // Gestor Livre de Layout:
     centerMode: String = "GYRO", // "GYRO", "TOUCHPAD", "BUTTONS", "EMPTY"
@@ -367,7 +371,8 @@ fun MouseScreen(
                                 drawLine(color = outlineColor, start = Offset(center.x, center.y - maxRadius), end = Offset(center.x, center.y + maxRadius), strokeWidth = 1.5f)
                                 drawLine(color = outlineColor, start = Offset(center.x - maxRadius, center.y), end = Offset(center.x + maxRadius, center.y), strokeWidth = 1.5f)
 
-                                val dotColor = if (isLaser) Color.Red else primaryColor
+                                val parsedLaserColor = try { Color(android.graphics.Color.parseColor(laserColor)) } catch (e: Exception) { Color.Red }
+                                val dotColor = if (isLaser) parsedLaserColor else primaryColor
                                 val dotCenter = Offset(center.x + animatedDotX, center.y + animatedDotY)
 
                                 drawCircle(
@@ -514,42 +519,115 @@ fun MouseScreen(
                             }
                         }
 
-                        if (showLaserToggle && isConnected) {
+                        if (showLaserToggle) {
                             Surface(
                                 shape = RoundedCornerShape(16.dp),
-                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
+                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.95f),
                                 border = androidx.compose.foundation.BorderStroke(
-                                    1.dp,
-                                    if (laserEnabled) Color.Red.copy(alpha = 0.5f) else outlineColor
+                                    1.5.dp,
+                                    if (laserEnabled) Color.Red else outlineColor
                                 )
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Row(
+                                        modifier = Modifier
+                                            .clickable { onToggleLaser() }
+                                            .padding(vertical = 2.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
                                         Icon(
                                             imageVector = Icons.Default.Flare,
                                             contentDescription = null,
                                             tint = if (laserEnabled) Color.Red else MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(18.dp)
+                                            modifier = Modifier.size(20.dp)
                                         )
+                                        Column {
+                                            Text(
+                                                text = stringResource(R.string.laser_pointer),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (laserEnabled) Color.Red else MaterialTheme.colorScheme.onSurface
+                                            )
+                                            if (!isConnected) {
+                                                Text(
+                                                    text = "(Requer conexão ao PC)",
+                                                    fontSize = 9.sp,
+                                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+                                                )
+                                            }
+                                        }
                                         Spacer(modifier = Modifier.width(6.dp))
-                                        Text(
-                                            text = stringResource(R.string.laser_pointer),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (laserEnabled) Color.Red else MaterialTheme.colorScheme.onSurface
+                                        Switch(
+                                            checked = laserEnabled,
+                                            onCheckedChange = { onToggleLaser() },
+                                            thumbContent = if (laserEnabled) {
+                                                { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(12.dp)) }
+                                            } else null
                                         )
                                     }
-                                    Switch(
-                                        checked = laserEnabled,
-                                        onCheckedChange = { onToggleLaser() },
-                                        thumbContent = if (laserEnabled) {
-                                            { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(12.dp)) }
-                                        } else null
-                                    )
+
+                                    // Controlo de Estilo e Cores do Laser no próprio ecrã do Apontador
+                                    if (laserEnabled) {
+                                        Divider(modifier = Modifier.fillMaxWidth(0.9f), color = outlineColor)
+
+                                        // Estilos: Dot, Spotlight, Neon Ring
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            val styles = listOf(
+                                                "dot" to "Ponto",
+                                                "spotlight" to "Holofote",
+                                                "neon_ring" to "Anel"
+                                            )
+                                            styles.forEach { (key, lbl) ->
+                                                FilterChip(
+                                                    selected = laserStyle == key,
+                                                    onClick = { onLaserStyleChange(key) },
+                                                    label = { Text(lbl, fontSize = 10.sp) },
+                                                    modifier = Modifier.height(28.dp)
+                                                )
+                                            }
+                                        }
+
+                                        // Cores do Laser
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            val laserColors = listOf(
+                                                "#FF0000" to Color.Red,
+                                                "#00FF00" to Color(0xFF00E676),
+                                                "#00E5FF" to Color(0xFF00E5FF),
+                                                "#FFD600" to Color(0xFFFFD600)
+                                            )
+                                            laserColors.forEach { (cHex, clr) ->
+                                                val isSel = laserColor.equals(cHex, ignoreCase = true)
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(24.dp)
+                                                        .clip(CircleShape)
+                                                        .background(clr)
+                                                        .border(
+                                                            if (isSel) 2.dp else 1.dp,
+                                                            if (isSel) Color.White else Color.Transparent,
+                                                            CircleShape
+                                                        )
+                                                        .clickable { onLaserColorChange(cHex) },
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    if (isSel) {
+                                                        Icon(Icons.Default.Check, contentDescription = null, tint = Color.Black, modifier = Modifier.size(14.dp))
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         } else {

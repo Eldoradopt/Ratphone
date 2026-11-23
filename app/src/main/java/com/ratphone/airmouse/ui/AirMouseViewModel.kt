@@ -84,10 +84,31 @@ class AirMouseViewModel : ViewModel() {
                     centerMode = centerMode,
                     clicksPosition = clicksPosition,
                     sideStripPosition = sideStripPosition,
-                    customButtons = customButtons
+                    customButtons = customButtons,
+                    gamepadMapping = cur.layout.gamepadMapping
                 )
             )
             updateProfile(updated)
+        }
+    }
+
+    private val _gamepadMapping = MutableStateFlow(com.ratphone.airmouse.data.model.GamepadKeyMapping.defaultWasd())
+    val gamepadMapping: StateFlow<com.ratphone.airmouse.data.model.GamepadKeyMapping> = _gamepadMapping.asStateFlow()
+
+    fun updateGamepadMapping(mapping: com.ratphone.airmouse.data.model.GamepadKeyMapping) {
+        _gamepadMapping.value = mapping
+        val cur = _activeProfile.value
+        if (cur != null) {
+            val updated = cur.copy(
+                layout = cur.layout.copy(gamepadMapping = mapping)
+            )
+            _activeProfile.value = updated
+            updateProfile(updated)
+        }
+        _syncMessage.value = "✓ Mapeamento do Gamepad atualizado!"
+        viewModelScope.launch {
+            kotlinx.coroutines.delay(2000)
+            _syncMessage.value = null
         }
     }
 
@@ -163,10 +184,24 @@ class AirMouseViewModel : ViewModel() {
     private var tableVx = 0f
     private var tableVy = 0f
 
+    // Acumuladores de sub-pixel para movimento suave e sem degraus
+    private var pointerSubX = 0f
+    private var pointerSubY = 0f
+    private var smoothYaw = 0f
+    private var smoothPitch = 0f
+
+    private var mouseSubX = 0f
+    private var mouseSubY = 0f
+
+    private var touchSubX = 0f
+    private var touchSubY = 0f
+
     // Escala interna do touchpad (pixels de drag → movimento do cursor)
     private val TOUCHPAD_SCALE = 1.8f
 
     fun initializeNetwork(context: Context) {
+        // Guard against re-initialization on configuration changes (screen rotation)
+        if (networkManager != null) return
         networkManager = NetworkManager(context)
         sensorManager = SensorManager(context)
         preferencesManager = PreferencesManager(context)
@@ -207,6 +242,7 @@ class AirMouseViewModel : ViewModel() {
 
     fun applyProfileSettings(profile: MouseProfile) {
         _activeProfile.value = profile
+        _gamepadMapping.value = profile.layout.gamepadMapping
         _sensitivity.value = profile.settings.sensitivity
         _scrollSensitivity.value = profile.settings.scrollSensitivity
         _updateRate.value = profile.settings.updateRate
@@ -241,8 +277,22 @@ class AirMouseViewModel : ViewModel() {
         }
     }
 
+    private val _requestedTab = MutableStateFlow<Int?>(null)
+    val requestedTab: StateFlow<Int?> = _requestedTab.asStateFlow()
+
+    fun clearRequestedTab() {
+        _requestedTab.value = null
+    }
+
     fun selectProfile(profile: MouseProfile) {
         profileRepository?.selectActiveProfile(profile)
+        applyProfileSettings(profile)
+        val targetTabIndex = when (profile.targetMode) {
+            "POINTER" -> 1
+            "GAMEPAD", "TOUCHPAD", "TOUCHPAD_MOUSE" -> 2
+            else -> 0
+        }
+        _requestedTab.value = targetTabIndex
         _syncMessage.value = "Perfil '${profile.name}' ativado!"
         viewModelScope.launch {
             delay(2500)
@@ -259,7 +309,7 @@ class AirMouseViewModel : ViewModel() {
     }
 
     fun restoreFactoryPresets() {
-        val updated = profileRepository?.restoreFactoryPresets() ?: emptyList()
+        profileRepository?.restoreFactoryPresets()
         _syncMessage.value = "✓ Predefinições oficiais restauradas!"
         viewModelScope.launch {
             delay(2500)
@@ -313,6 +363,29 @@ class AirMouseViewModel : ViewModel() {
         }
     }
 
+    fun sendKeyDown(key: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            networkManager?.sendCommand("kd$key")
+        }
+    }
+
+    fun sendKeyUp(key: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            networkManager?.sendCommand("ku$key")
+        }
+    }
+
+    fun sendKeyPress(key: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val cmd = mapOf(
+                "type" to "macro",
+                "action" to "key",
+                "keys" to listOf(key)
+            )
+            networkManager?.sendJsonCommand(cmd)
+        }
+    }
+
     private fun sendLaserConfig(color: String, style: String, size: Int) {
         viewModelScope.launch(Dispatchers.IO) {
             val jsonCmd = mapOf(
@@ -344,12 +417,17 @@ class AirMouseViewModel : ViewModel() {
         _touchDelta.value = Pair(dx, dy)
     }
 
-    // Envia movimento de touchpad diretamente sem esperar pelo loop
+    // Envia movimento de touchpad diretamente sem esperar pelo loop com acumulação sub-pixel
     fun sendTouchDelta(dx: Float, dy: Float) {
         viewModelScope.launch(Dispatchers.IO) {
-            val cursorDx = (dx * _sensitivity.value * TOUCHPAD_SCALE).toInt()
-            val cursorDy = (dy * _sensitivity.value * TOUCHPAD_SCALE).toInt()
+            val scale = _sensitivity.value * TOUCHPAD_SCALE
+            touchSubX += dx * scale
+            touchSubY += dy * scale
+            val cursorDx = touchSubX.toInt()
+            val cursorDy = touchSubY.toInt()
             if (cursorDx != 0 || cursorDy != 0) {
+                touchSubX -= cursorDx
+                touchSubY -= cursorDy
                 networkManager?.sendCommand("m$cursorDx,$cursorDy")
             }
         }
@@ -396,6 +474,22 @@ class AirMouseViewModel : ViewModel() {
                 val jsonCmd = mapOf(
                     "type" to "laser_color",
                     "color" to color
+                )
+                networkManager?.sendJsonCommand(jsonCmd)
+            }
+        }
+    }
+
+    fun setLaserStyle(style: String) {
+        _laserStyle.value = style
+        if (_laserEnabled.value) {
+            viewModelScope.launch(Dispatchers.IO) {
+                val jsonCmd = mapOf(
+                    "type" to "laser",
+                    "action" to "enable",
+                    "color" to _laserColor.value,
+                    "style" to style,
+                    "size" to (_activeProfile.value?.laser?.size ?: 14)
                 )
                 networkManager?.sendJsonCommand(jsonCmd)
             }
@@ -484,6 +578,12 @@ class AirMouseViewModel : ViewModel() {
     fun recenter() {
         tableVx = 0f
         tableVy = 0f
+        pointerSubX = 0f
+        pointerSubY = 0f
+        smoothYaw = 0f
+        smoothPitch = 0f
+        mouseSubX = 0f
+        mouseSubY = 0f
         sensorManager?.recenter()
     }
 
@@ -492,39 +592,42 @@ class AirMouseViewModel : ViewModel() {
             try {
                 when (_currentMode.value) {
                     MouseMode.RAT -> {
-                        // Modo Rato: arrastar o telemóvel na mesa como um rato físico
-                        val lin = sensorManager?.linearAccelData?.value
-                        if (lin != null && _isConnected.value) {
-                            val ax = lin.x
-                            val ay = lin.y
+                        // Modo Rato Inteligente (Mesa ou Ar): usa giroscópio de precisão sem ricochete de inércia
+                        val gyro = sensorManager?.gyroscopeData?.value
+                        if (gyro != null && _isConnected.value) {
+                            val deadZone = 0.02f
 
-                            // Se houver movimento significativo na mesa, acelerar
-                            if (Math.abs(ax) > 0.08f) {
-                                tableVx += ax * 7f
-                                tableVx = tableVx.coerceIn(-25f, 25f)
-                            } else {
-                                // Atrito da mesa: para de imediato ao parar a mão
-                                tableVx *= 0.5f
-                                if (Math.abs(tableVx) < 0.1f) tableVx = 0f
-                            }
+                            // Em mesa ou em mão:
+                            // Rotação horizontal (Yaw Z + compensação de roll Y)
+                            val rawYaw = -(gyro.z + gyro.y * 0.25f)
+                            val targetYaw = if (Math.abs(rawYaw) > deadZone) rawYaw else 0f
 
-                            if (Math.abs(ay) > 0.08f) {
-                                tableVy += ay * 7f
-                                tableVy = tableVy.coerceIn(-25f, 25f)
-                            } else {
-                                tableVy *= 0.5f
-                                if (Math.abs(tableVy) < 0.1f) tableVy = 0f
-                            }
+                            // Movimento vertical (Pitch X)
+                            val rawPitch = -gyro.x
+                            val targetPitch = if (Math.abs(rawPitch) > deadZone) rawPitch else 0f
 
-                            // Eixos na mesa:
-                            // Arrastar direita (+X) -> cursor direita (+dx)
-                            // Arrastar esquerda (-X) -> cursor esquerda (-dx)
-                            // Empurrar para a frente (+Y) -> cursor sobe (-dy no ecrã)
-                            // Puxar para trás (-Y) -> cursor desce (+dy no ecrã)
-                            val dx = (tableVx * _sensitivity.value).toInt()
-                            val dy = (-tableVy * _sensitivity.value).toInt()
+                            // Suavização EMA ultra ágil (sem atraso perceptível)
+                            val s = (_smoothing.value * 0.65f).coerceIn(0.15f, 0.70f)
+                            smoothYaw = smoothYaw * s + targetYaw * (1f - s)
+                            smoothPitch = smoothPitch * s + targetPitch * (1f - s)
+
+                            // Curva de resposta suave e natural com aceleração progressiva
+                            val speedYaw = Math.abs(smoothYaw)
+                            val speedPitch = Math.abs(smoothPitch)
+                            val accelX = 1f + (speedYaw * 0.8f).coerceAtMost(2.5f)
+                            val accelY = 1f + (speedPitch * 0.8f).coerceAtMost(2.5f)
+
+                            val rawDx = smoothYaw * _sensitivity.value * 30f * accelX
+                            val rawDy = smoothPitch * _sensitivity.value * 30f * accelY
+
+                            mouseSubX += rawDx
+                            mouseSubY += rawDy
+                            val dx = mouseSubX.toInt()
+                            val dy = mouseSubY.toInt()
 
                             if (dx != 0 || dy != 0) {
+                                mouseSubX -= dx
+                                mouseSubY -= dy
                                 withContext(Dispatchers.IO) {
                                     networkManager?.sendCommand("m$dx,$dy")
                                 }
@@ -535,24 +638,29 @@ class AirMouseViewModel : ViewModel() {
                         // Modo Ponteiro: apontar o telemóvel no ar (tipo comando / laser pointer)
                         sensorManager?.gyroscopeData?.value?.let { gyro ->
                             if (_isConnected.value) {
-                                val deadZoneGyro = 0.04f // Filtra micro-tremores normais da mão
+                                val deadZoneGyro = 0.025f // Reduzido para maior precisão e suavidade de mira
 
-                                // Apontar para a direita / esquerda (yaw):
-                                // Virar à direita = -gyro.z
                                 val rawYaw = -(gyro.z + gyro.y * 0.35f)
-                                val yaw = if (Math.abs(rawYaw) > deadZoneGyro) rawYaw else 0f
+                                val targetYaw = if (Math.abs(rawYaw) > deadZoneGyro) rawYaw else 0f
 
-                                // Apontar para cima / baixo (pitch):
-                                // Inclinar topo para cima = +gyro.x -> cursor sobe (-dy no ecrã)
-                                // Inclinar topo para baixo = -gyro.x -> cursor desce (+dy no ecrã)
                                 val rawPitch = -gyro.x
-                                val pitch = if (Math.abs(rawPitch) > deadZoneGyro) rawPitch else 0f
+                                val targetPitch = if (Math.abs(rawPitch) > deadZoneGyro) rawPitch else 0f
 
-                                // Escala aumentada para 18f (era 12f) — mais responsivo
-                                val dx = (yaw * _sensitivity.value * 18f).toInt()
-                                val dy = (pitch * _sensitivity.value * 18f).toInt()
+                                // Filtro EMA de suavização ultra fluida
+                                val s = _smoothing.value.coerceIn(0.25f, 0.90f)
+                                smoothYaw = smoothYaw * s + targetYaw * (1f - s)
+                                smoothPitch = smoothPitch * s + targetPitch * (1f - s)
+
+                                val rawDx = smoothYaw * _sensitivity.value * 22f
+                                val rawDy = smoothPitch * _sensitivity.value * 22f
+                                pointerSubX += rawDx
+                                pointerSubY += rawDy
+                                val dx = pointerSubX.toInt()
+                                val dy = pointerSubY.toInt()
 
                                 if (dx != 0 || dy != 0) {
+                                    pointerSubX -= dx
+                                    pointerSubY -= dy
                                     withContext(Dispatchers.IO) {
                                         networkManager?.sendCommand("m$dx,$dy")
                                     }

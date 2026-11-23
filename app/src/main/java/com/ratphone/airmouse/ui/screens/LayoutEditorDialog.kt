@@ -93,17 +93,28 @@ fun LayoutEditorDialog(
                     FilterChip(
                         selected = centerMode == "GYRO",
                         onClick = { centerMode = "GYRO" },
-                        label = { Text("Radar Giro") }
+                        label = { Text("Radar Giro", fontSize = 11.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth()) },
+                        modifier = Modifier.weight(1f)
                     )
                     FilterChip(
                         selected = centerMode == "TOUCHPAD",
                         onClick = { centerMode = "TOUCHPAD" },
-                        label = { Text("Touchpad") }
+                        label = { Text("Painel Táctil", fontSize = 11.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth()) },
+                        modifier = Modifier.weight(1f)
                     )
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     FilterChip(
                         selected = centerMode == "BUTTONS",
                         onClick = { centerMode = "BUTTONS" },
-                        label = { Text("Grelha Botões") }
+                        label = { Text("Grelha Botões", fontSize = 11.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth()) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    FilterChip(
+                        selected = centerMode == "EMPTY",
+                        onClick = { centerMode = "EMPTY" },
+                        label = { Text("Limpo (Vazio)", fontSize = 11.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth()) },
+                        modifier = Modifier.weight(1f)
                     )
                 }
 

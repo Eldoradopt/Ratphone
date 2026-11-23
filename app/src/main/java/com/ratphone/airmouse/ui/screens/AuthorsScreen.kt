@@ -104,8 +104,8 @@ fun AuthorsScreen() {
 
         item {
             AuthorCard(
-                name = "Gonçalo & Equipa Ratphone",
-                studentNumber = "Nº Aluno IPT",
+                name = "Eduardo Vidal Seabra Barreiro & Rogerio Marques ",
+                studentNumber = "Nº27453 , 27216",
                 role = "Desenvolvimento Android (Kotlin + Compose) & PC Server (Python)",
                 avatarColor = Color(0xFF1E88E5)
             )

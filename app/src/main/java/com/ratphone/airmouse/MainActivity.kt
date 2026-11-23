@@ -25,9 +25,11 @@ import java.util.Locale
 class MainActivity : ComponentActivity() {
     private val viewModel: AirMouseViewModel by viewModels()
     private var wakeLock: PowerManager.WakeLock? = null
+    private val configurationState = mutableStateOf(Configuration())
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        configurationState.value = Configuration(resources.configuration)
 
         // Manter ecrã ligado enquanto a app estiver aberta
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -38,22 +40,22 @@ class MainActivity : ComponentActivity() {
         handleDeepLink(intent)
 
         setContent {
+            val currentConfig by configurationState
             val themeMode by viewModel.theme.collectAsState()
             val language by viewModel.language.collectAsState()
 
-            // 1. Suporte Dinâmico a Idiomas (PT, EN, ES, Sistema)
+            // 1. Suporte Dinâmico a Idiomas (Padrão 100% Português IPT DAM)
             val currentLocale = remember(language) {
                 when (language) {
-                    "pt" -> Locale("pt")
                     "en" -> Locale("en")
                     "es" -> Locale("es")
-                    else -> Locale.getDefault()
+                    else -> Locale("pt")
                 }
             }
 
             val context = LocalContext.current
-            val localizedContext = remember(currentLocale, context) {
-                val config = Configuration(context.resources.configuration)
+            val localizedContext = remember(currentLocale, currentConfig) {
+                val config = Configuration(currentConfig)
                 config.setLocale(currentLocale)
                 context.createConfigurationContext(config)
             }
@@ -104,7 +106,7 @@ class MainActivity : ComponentActivity() {
 
             CompositionLocalProvider(
                 LocalContext provides localizedContext,
-                LocalConfiguration provides localizedContext.resources.configuration
+                LocalConfiguration provides currentConfig
             ) {
                 MaterialTheme(colorScheme = colors) {
                     Surface(
@@ -116,6 +118,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        configurationState.value = Configuration(newConfig)
     }
 
     override fun onNewIntent(intent: Intent) {

@@ -1,5 +1,6 @@
 package com.ratphone.airmouse.ui
 
+import android.content.res.Configuration
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -12,10 +13,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -46,6 +49,7 @@ fun AirMouseScreen(viewModel: AirMouseViewModel) {
     val isConnected by viewModel.isConnected.collectAsStateWithLifecycle()
     val laserEnabled by viewModel.laserEnabled.collectAsStateWithLifecycle()
     val laserColor by viewModel.laserColor.collectAsStateWithLifecycle()
+    val laserStyle by viewModel.laserStyle.collectAsStateWithLifecycle()
     val theme by viewModel.theme.collectAsStateWithLifecycle()
     val language by viewModel.language.collectAsStateWithLifecycle()
     val scrollSensitivity by viewModel.scrollSensitivity.collectAsStateWithLifecycle()
@@ -54,7 +58,8 @@ fun AirMouseScreen(viewModel: AirMouseViewModel) {
     val profiles by viewModel.profiles.collectAsStateWithLifecycle()
     val activeProfile by viewModel.activeProfile.collectAsStateWithLifecycle()
     val syncMessage by viewModel.syncMessage.collectAsStateWithLifecycle()
-    val activeMacros by viewModel.activeMacros.collectAsStateWithLifecycle()
+    val gamepadMapping by viewModel.gamepadMapping.collectAsStateWithLifecycle()
+    val requestedTab by viewModel.requestedTab.collectAsStateWithLifecycle()
     
     // Layout Livre (HUD Customizer)
     val centerMode by viewModel.centerMode.collectAsStateWithLifecycle()
@@ -62,17 +67,28 @@ fun AirMouseScreen(viewModel: AirMouseViewModel) {
     val sideStripPosition by viewModel.sideStripPosition.collectAsStateWithLifecycle()
     val customButtons by viewModel.customButtons.collectAsStateWithLifecycle()
 
-    var selectedTab by remember { mutableStateOf(0) }
+    var selectedTab by rememberSaveable { mutableStateOf(0) }
     var showAuthorsDialog by remember { mutableStateOf(false) }
     var showLayoutEditorDialog by remember { mutableStateOf(false) }
     // Inicializar com os valores guardados (semi-permanência do IP)
     var serverIp by remember { mutableStateOf("") }
     var serverPort by remember { mutableStateOf("5000") }
 
+    val configuration = LocalConfiguration.current
+    val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+
     // Pré-preencher assim que os valores guardados estiverem disponíveis
     LaunchedEffect(savedServerIp, savedServerPort) {
         if (serverIp.isBlank() && savedServerIp.isNotBlank()) serverIp = savedServerIp
         if (serverPort.isBlank() || serverPort == "5000") serverPort = savedServerPort
+    }
+
+    // Auto-comutar de ecrã quando um perfil com targetMode diferente é selecionado
+    LaunchedEffect(requestedTab) {
+        requestedTab?.let { targetIdx ->
+            selectedTab = targetIdx
+            viewModel.clearRequestedTab()
+        }
     }
 
     val tabs = listOf(
@@ -86,57 +102,83 @@ fun AirMouseScreen(viewModel: AirMouseViewModel) {
 
     Scaffold(
         topBar = {
-            Surface(
-                color = MaterialTheme.colorScheme.surface,
-                tonalElevation = 3.dp,
-                shadowElevation = 2.dp
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .statusBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+            // Em modo Paisagem no Gamepad/Táctil (tab 2), ocultamos a TopBar para dar 100% de ecrã ao comando
+            if (!isLandscape || selectedTab != 2) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 3.dp,
+                    shadowElevation = 2.dp
                 ) {
-                    // Logo & App Title
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .statusBarsPadding()
+                            .padding(horizontal = 12.dp, vertical = if (isLandscape) 4.dp else 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                    // Logo & App Title (Adaptado a Paisagem)
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(10.dp),
                             color = MaterialTheme.colorScheme.primaryContainer,
-                            modifier = Modifier.size(38.dp)
+                            modifier = Modifier.size(if (isLandscape) 28.dp else 38.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     imageVector = Icons.Default.Mouse,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(22.dp)
+                                    modifier = Modifier.size(if (isLandscape) 16.dp else 22.dp)
                                 )
                             }
                         }
                         Column {
                             Text(
                                 text = "Ratphone",
-                                style = MaterialTheme.typography.titleMedium,
+                                style = if (isLandscape) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
-                            Text(
-                                text = "Air Mouse & Trackpad",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-                            )
+                            if (!isLandscape) {
+                                Text(
+                                    text = "Rato Aéreo & Táctil",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                                )
+                            }
+                        }
+                    }
+
+                    // Se estiver em modo Paisagem, mostramos atalhos de navegação compactos no topo
+                    if (isLandscape) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            tabs.forEachIndexed { index, tab ->
+                                IconButton(
+                                    onClick = { selectedTab = index },
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = tab.icon,
+                                        contentDescription = tab.title,
+                                        tint = if (selectedTab == index) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
                         }
                     }
 
                     // Status Pill & Quick Theme Toggle
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         // Quick Profile Switcher Dropdown (Estilo G Hub / Synapse)
                         var profileMenuExpanded by remember { mutableStateOf(false) }
@@ -267,35 +309,6 @@ fun AirMouseScreen(viewModel: AirMouseViewModel) {
                             }
                         }
 
-                        // Connection Indicator Pill
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = if (isConnected) Color(0xFFE8F5E9) else MaterialTheme.colorScheme.surfaceVariant,
-                            border = androidx.compose.foundation.BorderStroke(
-                                1.dp,
-                                if (isConnected) Color(0xFF4CAF50).copy(alpha = 0.5f) else Color.Transparent
-                            )
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(8.dp)
-                                        .clip(CircleShape)
-                                        .background(if (isConnected) Color(0xFF2E7D32) else Color(0xFF9E9E9E))
-                                )
-                                Text(
-                                    text = if (isConnected) "Online" else "Offline",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (isConnected) Color(0xFF1B5E20) else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-
                         // Authors Info Button (Requisito IPT)
                         IconButton(
                             onClick = { showAuthorsDialog = true },
@@ -318,7 +331,7 @@ fun AirMouseScreen(viewModel: AirMouseViewModel) {
                         ) {
                             Icon(
                                 imageVector = if (theme == "light") Icons.Default.DarkMode else Icons.Default.LightMode,
-                                contentDescription = "Toggle Theme",
+                                contentDescription = "Alternar Tema",
                                 tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
                                 modifier = Modifier.size(20.dp)
                             )
@@ -326,23 +339,35 @@ fun AirMouseScreen(viewModel: AirMouseViewModel) {
                     }
                 }
             }
-        },
+        }
+    },
         bottomBar = {
-            NavigationBar(
-                containerColor = MaterialTheme.colorScheme.surface,
-                tonalElevation = 6.dp
-            ) {
-                tabs.forEachIndexed { index, tab ->
-                    NavigationBarItem(
-                        selected = selectedTab == index,
-                        onClick = { selectedTab = index },
-                        icon = { Icon(tab.icon, contentDescription = tab.title) },
-                        label = { Text(tab.title, fontWeight = if (selectedTab == index) FontWeight.Bold else FontWeight.Normal) },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = MaterialTheme.colorScheme.primary,
-                            indicatorColor = MaterialTheme.colorScheme.primaryContainer
+            if (!isLandscape) {
+                NavigationBar(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 6.dp
+                ) {
+                    tabs.forEachIndexed { index, tab ->
+                        NavigationBarItem(
+                            selected = selectedTab == index,
+                            onClick = { selectedTab = index },
+                            icon = { Icon(tab.icon, contentDescription = tab.title) },
+                            label = {
+                                Text(
+                                    text = tab.title,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                    fontSize = 11.sp,
+                                    fontWeight = if (selectedTab == index) FontWeight.Bold else FontWeight.Normal
+                                )
+                            },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = MaterialTheme.colorScheme.primary,
+                                indicatorColor = MaterialTheme.colorScheme.primaryContainer
+                            )
                         )
-                    )
+                    }
                 }
             }
         }
@@ -399,6 +424,10 @@ fun AirMouseScreen(viewModel: AirMouseViewModel) {
                         showLaserToggle = true,
                         laserEnabled = laserEnabled,
                         onToggleLaser = { viewModel.toggleLaser() },
+                        laserColor = laserColor,
+                        onLaserColorChange = { viewModel.setLaserColor(it) },
+                        laserStyle = laserStyle,
+                        onLaserStyleChange = { viewModel.setLaserStyle(it) },
                         isPointerMode = true,
                         centerMode = centerMode,
                         clicksPosition = clicksPosition,
@@ -410,7 +439,7 @@ fun AirMouseScreen(viewModel: AirMouseViewModel) {
                     )
                 }
                 2 -> {
-                    // Modo Touchpad
+                    // Modo Touchpad & Gamepad HUD Virtual
                     TouchpadScreen(
                         connectionState = connectionState,
                         isConnected = isConnected,
@@ -420,7 +449,14 @@ fun AirMouseScreen(viewModel: AirMouseViewModel) {
                         onRightClick = { viewModel.sendRightClick() },
                         onMiddleClick = { viewModel.sendMiddleClick() },
                         onScroll = { delta -> viewModel.sendScroll(delta) },
-                        onTouchDelta = { dx, dy -> viewModel.sendTouchDelta(dx, dy) }
+                        onTouchDelta = { dx, dy -> viewModel.sendTouchDelta(dx, dy) },
+                        onKeyDown = { viewModel.sendKeyDown(it) },
+                        onKeyUp = { viewModel.sendKeyUp(it) },
+                        onKeyPress = { viewModel.sendKeyPress(it) },
+                        accentColorHex = activeProfile?.accentColor ?: "#7C4DFF",
+                        initialGamepadMode = activeProfile?.targetMode == "GAMEPAD" || activeProfile?.icon == "gaming" || activeProfile?.id == "preset_gamepad" || activeProfile?.id == "preset_isaac",
+                        gamepadMapping = gamepadMapping,
+                        onUpdateGamepadMapping = { viewModel.updateGamepadMapping(it) }
                     )
                 }
                 3 -> {
@@ -534,7 +570,10 @@ fun AirMouseScreen(viewModel: AirMouseViewModel) {
     // Definir modo e recentrar ao mudar de tab
     LaunchedEffect(selectedTab) {
         when (selectedTab) {
-            0 -> viewModel.setMode(MouseMode.RAT)
+            0 -> {
+                viewModel.setMode(MouseMode.RAT)
+                viewModel.recenter()
+            }
             1 -> {
                 viewModel.setMode(MouseMode.POINTER)
                 viewModel.recenter()

@@ -362,6 +362,16 @@ class AirMouseServer:
                 self.log(f"🐭 Perfil Ativado pelo Telemóvel: '{name}' (Laser: {laser_style}, Cor: {laser_color})")
                 self.laser_manager.set_config(color=laser_color, style=laser_style)
 
+            elif cmd_type == "key_down":
+                key = cmd.get("key", "")
+                if key:
+                    self.input_ctrl.key_down(key)
+
+            elif cmd_type == "key_up":
+                key = cmd.get("key", "")
+                if key:
+                    self.input_ctrl.key_up(key)
+
         except json.JSONDecodeError:
             self._process_text(json_str)
 
@@ -433,6 +443,12 @@ class AirMouseServer:
         # Media shortcuts
         elif command in ('volup', 'voldown', 'volmute', 'playpause'):
             self.input_ctrl.media_action(command)
+
+        # Gamepad fast key down/up: kd<key> / ku<key>
+        elif command.startswith('kd'):
+            self.input_ctrl.key_down(command[2:])
+        elif command.startswith('ku'):
+            self.input_ctrl.key_up(command[2:])
 
     def stop(self):
         """Stops all server services and cleans up sockets"""

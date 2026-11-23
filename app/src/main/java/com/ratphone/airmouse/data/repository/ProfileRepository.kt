@@ -49,9 +49,11 @@ class ProfileRepository(context: Context) {
         } else {
             // Inicializa com perfis pré-definidos se não houver nada guardado
             val defaults = listOf(
+                MouseProfile.createIsaacPreset(),
                 MouseProfile.createPresentationPreset(),
                 MouseProfile.createOfficePreset(),
-                MouseProfile.createGamingMediaPreset()
+                MouseProfile.createGamingMediaPreset(),
+                MouseProfile.createGamingGamepadPreset()
             )
             saveLocalProfiles(defaults)
             _profiles.value = defaults
@@ -173,9 +175,11 @@ class ProfileRepository(context: Context) {
      */
     fun restoreFactoryPresets(): List<MouseProfile> {
         val presets = listOf(
+            MouseProfile.createIsaacPreset(),
             MouseProfile.createPresentationPreset(),
             MouseProfile.createOfficePreset(),
-            MouseProfile.createGamingMediaPreset()
+            MouseProfile.createGamingMediaPreset(),
+            MouseProfile.createGamingGamepadPreset()
         )
         // Mantém perfis customizados existentes e adiciona/atualiza os presets
         val map = _profiles.value.associateBy { it.id }.toMutableMap()

@@ -25,7 +25,7 @@ class PreferencesManager(context: Context) {
         const val DEFAULT_DEAD_ZONE = 0.5f
         const val DEFAULT_SMOOTHING = 0.8f
         const val DEFAULT_THEME = "system"
-        const val DEFAULT_LANGUAGE = "system"
+        const val DEFAULT_LANGUAGE = "pt"
         const val DEFAULT_LASER_COLOR = "#FF0000"  // Vermelho
         const val DEFAULT_SERVER_IP = ""
         const val DEFAULT_SERVER_PORT = "5000"

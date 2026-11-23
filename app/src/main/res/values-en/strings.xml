@@ -20,7 +20,7 @@
     <string name="disconnect">Disconnect</string>
     <string name="mode_rat">Mouse</string>
     <string name="mode_pointer">Pointer</string>
-    <string name="mode_touchpad">Touchpad</string>
+    <string name="mode_touchpad">Trackpad</string>
     <string name="mode_ip">IP</string>
     <string name="mode_settings">Settings</string>
     <string name="settings_title">Settings</string>
@@ -57,4 +57,6 @@
     <string name="how_to_connect_steps">1. Run the server on your PC\n2. The server will display its IP address\n3. Enter the IP above\n4. Click Connect</string>
     <string name="touchpad_hint">Tap = Click • Hold = Right Click</string>
     <string name="swipe_to_scroll">Swipe to Scroll</string>
+    <string name="gamepad_keys">Keys</string>
+    <string name="gamepad_save_keys">Save Keys</string>
 </resources>
