@@ -70,13 +70,13 @@ fun LayoutEditorDialog(
                     FilterChip(
                         selected = clicksPosition == "TOP",
                         onClick = { clicksPosition = "TOP" },
-                        label = { Text("Topo (Caixas Amarelas)") },
+                        label = { Text("Topo", textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth()) },
                         modifier = Modifier.weight(1f)
                     )
                     FilterChip(
                         selected = clicksPosition == "BOTTOM",
                         onClick = { clicksPosition = "BOTTOM" },
-                        label = { Text("Inferior (Padrão)") },
+                        label = { Text("Inferior", textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth()) },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -113,7 +113,7 @@ fun LayoutEditorDialog(
                     FilterChip(
                         selected = centerMode == "EMPTY",
                         onClick = { centerMode = "EMPTY" },
-                        label = { Text("Limpo (Vazio)", fontSize = 11.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth()) },
+                        label = { Text("Limpo", fontSize = 11.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth()) },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -121,7 +121,7 @@ fun LayoutEditorDialog(
                 Divider()
 
                 Text(
-                    text = "3. Faixa Vertical Lateral (Volume / Macros)",
+                    text = "3. Faixa Vertical Lateral",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary
@@ -130,12 +130,14 @@ fun LayoutEditorDialog(
                     FilterChip(
                         selected = sideStripPosition == "SIDE_LEFT",
                         onClick = { sideStripPosition = "SIDE_LEFT" },
-                        label = { Text("Lateral Esquerda (Azul)") }
+                        label = { Text("Lateral Esquerda", textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth()) },
+                        modifier = Modifier.weight(1f)
                     )
                     FilterChip(
                         selected = sideStripPosition == "NONE",
                         onClick = { sideStripPosition = "NONE" },
-                        label = { Text("Desativada") }
+                        label = { Text("Desativada", textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth()) },
+                        modifier = Modifier.weight(1f)
                     )
                 }
 
@@ -177,7 +179,7 @@ fun LayoutEditorDialog(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(text = btn.label, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                    Text(text = localizeButtonLabel(btn.label), fontWeight = FontWeight.Bold, fontSize = 13.sp)
                                     Text(
                                         text = "Zona: ${btn.zone} • Ação: ${btn.action} (${btn.keys.joinToString("+")})",
                                         fontSize = 10.sp,

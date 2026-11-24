@@ -59,4 +59,12 @@
     <string name="swipe_to_scroll">Swipe to Scroll</string>
     <string name="gamepad_keys">Keys</string>
     <string name="gamepad_save_keys">Save Keys</string>
+    <string name="next_slide">Next Slide</string>
+    <string name="prev_slide">Prev Slide</string>
+    <string name="copy">Copy</string>
+    <string name="paste">Paste</string>
+    <string name="black_screen">Black Screen</string>
+    <string name="drag_phone_desk">Drag phone on desk or move in air</string>
+    <string name="point_phone_screen">Point phone at screen</string>
+    <string name="laser_requires_pc">Requires PC connection</string>
 </resources>

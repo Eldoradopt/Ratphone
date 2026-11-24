@@ -347,7 +347,7 @@ fun ProfileCard(
             ) {
                 SettingBadge(
                     label = "Cliques",
-                    value = if (profile.layout.clicksPosition == "TOP") "Topo (Amarelo)" else "Inferior"
+                    value = if (profile.layout.clicksPosition == "TOP") "Topo" else "Inferior"
                 )
                 SettingBadge(
                     label = "Centro",
@@ -360,7 +360,7 @@ fun ProfileCard(
                 )
                 SettingBadge(
                     label = "Lateral",
-                    value = if (profile.layout.sideStripPosition == "SIDE_LEFT") "Faixa Azul" else "Sem Faixa"
+                    value = if (profile.layout.sideStripPosition == "SIDE_LEFT") "Faixa Lateral" else "Sem Faixa"
                 )
                 SettingBadge(
                     label = "Laser",
@@ -516,36 +516,68 @@ fun ProfileFullEditorDialog(
 
                 Text(text = "Tipo / Ícone:", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    val icons = listOf("mouse" to "Rato", "presentation" to "Palestra", "media" to "Multimédia", "gaming" to "Jogos")
-                    icons.forEach { (key, label) ->
-                        FilterChip(
-                            selected = icon == key,
-                            onClick = { 
-                                icon = key 
-                                if (key == "gaming") targetMode = "GAMEPAD"
-                                else if (key == "presentation") targetMode = "POINTER"
-                            },
-                            label = { Text(label, fontSize = 11.sp) }
-                        )
-                    }
+                    FilterChip(
+                        selected = icon == "mouse",
+                        onClick = { icon = "mouse" },
+                        label = { Text("🖱️ Rato", fontSize = 11.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth()) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    FilterChip(
+                        selected = icon == "presentation",
+                        onClick = { 
+                            icon = "presentation" 
+                            targetMode = "POINTER"
+                        },
+                        label = { Text("🎯 Palestra", fontSize = 11.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth()) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(
+                        selected = icon == "media",
+                        onClick = { icon = "media" },
+                        label = { Text("🎬 Multimédia", fontSize = 11.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth()) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    FilterChip(
+                        selected = icon == "gaming",
+                        onClick = { 
+                            icon = "gaming" 
+                            targetMode = "GAMEPAD"
+                        },
+                        label = { Text("🎮 Jogos", fontSize = 11.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth()) },
+                        modifier = Modifier.weight(1f)
+                    )
                 }
 
                 Text(text = "Ecrã / Modo ao Ativar:", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    val modes = listOf(
-                        "RAT" to "🐭 Rato",
-                        "POINTER" to "🎯 Apontador",
-                        "GAMEPAD" to "🕹️ Comando",
-                        "TOUCHPAD" to "🖐️ Táctil"
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(
+                        selected = targetMode == "RAT",
+                        onClick = { targetMode = "RAT" },
+                        label = { Text("🐭 Rato", fontSize = 11.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth()) },
+                        modifier = Modifier.weight(1f)
                     )
-                    modes.forEach { (mKey, mLabel) ->
-                        FilterChip(
-                            selected = targetMode == mKey,
-                            onClick = { targetMode = mKey },
-                            label = { Text(mLabel, fontSize = 9.5.sp) },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
+                    FilterChip(
+                        selected = targetMode == "POINTER",
+                        onClick = { targetMode = "POINTER" },
+                        label = { Text("🎯 Apontador", fontSize = 11.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth()) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(
+                        selected = targetMode == "GAMEPAD",
+                        onClick = { targetMode = "GAMEPAD" },
+                        label = { Text("🕹️ Comando", fontSize = 11.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth()) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    FilterChip(
+                        selected = targetMode == "TOUCHPAD",
+                        onClick = { targetMode = "TOUCHPAD" },
+                        label = { Text("🖐️ Táctil", fontSize = 11.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth()) },
+                        modifier = Modifier.weight(1f)
+                    )
                 }
 
                 Divider()
@@ -579,13 +611,13 @@ fun ProfileFullEditorDialog(
                     FilterChip(
                         selected = clicksPosition == "TOP",
                         onClick = { clicksPosition = "TOP" },
-                        label = { Text("Topo (Caixas Amarelas)", fontSize = 11.sp) },
+                        label = { Text("Topo", fontSize = 11.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth()) },
                         modifier = Modifier.weight(1f)
                     )
                     FilterChip(
                         selected = clicksPosition == "BOTTOM",
                         onClick = { clicksPosition = "BOTTOM" },
-                        label = { Text("Inferior (Padrão)", fontSize = 11.sp) },
+                        label = { Text("Inferior", fontSize = 11.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth()) },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -616,24 +648,24 @@ fun ProfileFullEditorDialog(
                     FilterChip(
                         selected = centerMode == "EMPTY",
                         onClick = { centerMode = "EMPTY" },
-                        label = { Text("Limpo (Vazio)", fontSize = 11.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth()) },
+                        label = { Text("Limpo", fontSize = 11.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth()) },
                         modifier = Modifier.weight(1f)
                     )
                 }
 
                 // Faixa Lateral
-                Text(text = "3. Faixa Vertical Lateral (Volume / Macros):", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                Text(text = "3. Faixa Vertical Lateral:", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     FilterChip(
                         selected = sideStripPosition == "SIDE_LEFT",
                         onClick = { sideStripPosition = "SIDE_LEFT" },
-                        label = { Text("Lateral Esquerda (Faixa Azul)", fontSize = 11.sp) },
+                        label = { Text("Lateral Esquerda", fontSize = 11.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth()) },
                         modifier = Modifier.weight(1f)
                     )
                     FilterChip(
                         selected = sideStripPosition == "NONE",
                         onClick = { sideStripPosition = "NONE" },
-                        label = { Text("Desativada", fontSize = 11.sp) },
+                        label = { Text("Desativada", fontSize = 11.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth()) },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -643,12 +675,13 @@ fun ProfileFullEditorDialog(
                 // 3. ESTILO DO LASER
                 Text(text = "Estilo do Laser Virtual:", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    val styles = listOf("dot" to "Dot (Ponto)", "spotlight" to "Holofote", "neon_ring" to "Neon Ring")
+                    val styles = listOf("dot" to "Ponto", "spotlight" to "Holofote", "neon_ring" to "Anel Neon")
                     styles.forEach { (key, label) ->
                         FilterChip(
                             selected = laserStyle == key,
                             onClick = { laserStyle = key },
-                            label = { Text(label, fontSize = 11.sp) }
+                            label = { Text(label, fontSize = 11.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth()) },
+                            modifier = Modifier.weight(1f)
                         )
                     }
                 }
@@ -697,7 +730,7 @@ fun ProfileFullEditorDialog(
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Column {
-                                        Text(text = macro.label, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                        Text(text = localizeButtonLabel(macro.label), fontWeight = FontWeight.Bold, fontSize = 12.sp)
                                         Text(text = "${macro.action}: ${macro.keys.joinToString("+")}", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                 }

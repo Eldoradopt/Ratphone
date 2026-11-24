@@ -37,6 +37,18 @@ import com.ratphone.airmouse.R
 import com.ratphone.airmouse.SensorManager
 import com.ratphone.airmouse.data.model.UserButton
 
+@Composable
+fun localizeButtonLabel(label: String): String {
+    return when (label.trim()) {
+        "Avançar", "Slide Avançar", "Slide Seg.", "Slide Seg", "Slide Seguinte", "Next Slide" -> stringResource(R.string.next_slide)
+        "Recuar", "Slide Recuar", "Slide Ant.", "Slide Ant", "Slide Anterior", "Prev Slide" -> stringResource(R.string.prev_slide)
+        "Copiar", "Copy" -> stringResource(R.string.copy)
+        "Colar", "Paste" -> stringResource(R.string.paste)
+        "Ecrã Preto", "Black Screen" -> stringResource(R.string.black_screen)
+        else -> label
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MouseScreen(
@@ -47,6 +59,8 @@ fun MouseScreen(
     onDisconnect: () -> Unit,
     onLeftClick: () -> Unit,
     onRightClick: () -> Unit,
+    onMiddleClick: () -> Unit = {},
+    onScroll: (Int) -> Unit = {},
     onRecenter: () -> Unit,
     showLaserToggle: Boolean = false,
     laserEnabled: Boolean = false,
@@ -74,6 +88,7 @@ fun MouseScreen(
 
     var isLeftPressed by remember { mutableStateOf(false) }
     var isRightPressed by remember { mutableStateOf(false) }
+    var isMiddlePressed by remember { mutableStateOf(false) }
 
     // Separar botões atribuídos às zonas laterais e inferiores
     val sideButtons = remember(customButtons, sideStripPosition) {
@@ -92,7 +107,7 @@ fun MouseScreen(
         customButtons.filter { it.zone == "BOTTOM" || it.zone == "MAIN" }
     }
 
-    // Componente: Botões de Clique Esquerdo e Direito (Caixas Amarelas ou Padrão)
+    // Componente: Botões de Clique Esquerdo, Scroll e Direito
     @Composable
     fun ClicksBar(modifier: Modifier = Modifier, height: Int = 85) {
         Row(
@@ -142,6 +157,76 @@ fun MouseScreen(
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+
+            // Roda de Scroll Central & Clique do Meio
+            var scrollDragAccumulator by remember { mutableFloatStateOf(0f) }
+            Box(
+                modifier = Modifier
+                    .width(58.dp)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(
+                        if (isMiddlePressed) MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f)
+                        else MaterialTheme.colorScheme.surfaceVariant
+                    )
+                    .border(
+                        1.5.dp,
+                        if (isMiddlePressed) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f),
+                        RoundedCornerShape(16.dp)
+                    )
+                    .pointerInput(Unit) {
+                        detectTapGestures(
+                            onPress = {
+                                isMiddlePressed = true
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                tryAwaitRelease()
+                                isMiddlePressed = false
+                            },
+                            onTap = { onMiddleClick() }
+                        )
+                    }
+                    .pointerInput(Unit) {
+                        detectDragGestures { change, dragAmount ->
+                            change.consume()
+                            scrollDragAccumulator += dragAmount.y
+                            val threshold = 18f
+                            if (scrollDragAccumulator <= -threshold) {
+                                onScroll(1)
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                scrollDragAccumulator = 0f
+                            } else if (scrollDragAccumulator >= threshold) {
+                                onScroll(-1)
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                scrollDragAccumulator = 0f
+                            }
+                        }
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.KeyboardArrowUp,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = stringResource(R.string.scroll),
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Icon(
+                        imageVector = Icons.Default.KeyboardArrowDown,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(16.dp)
                     )
                 }
             }
@@ -226,7 +311,7 @@ fun MouseScreen(
                                 "playpause" -> Icons.Default.PlayArrow
                                 else -> Icons.Default.FlashOn
                             },
-                            contentDescription = btn.label,
+                            contentDescription = localizeButtonLabel(btn.label),
                             tint = MaterialTheme.colorScheme.primary
                         )
                     }
@@ -315,7 +400,7 @@ fun MouseScreen(
             }
         }
 
-        // 2. CLIQUES NO TOPO (Se o utilizador tiver escolhido "TOP" - Caixas Amarelas)
+        // 2. CLIQUES NO TOPO (Se o utilizador tiver escolhido "TOP")
         if (clicksPosition == "TOP") {
             ClicksBar(height = 76)
         }
@@ -459,7 +544,7 @@ fun MouseScreen(
                                             containerColor = MaterialTheme.colorScheme.surfaceVariant
                                         )
                                     ) {
-                                        Text(text = btn.label, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                                        Text(text = localizeButtonLabel(btn.label), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
                                     }
                                 }
                             }
@@ -488,37 +573,12 @@ fun MouseScreen(
                         }
                     }
 
-                    // Cabeçalho e Controlo do Laser
+                    // Controlo do Laser e Dica Inferior
                     Column(
                         modifier = Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.SpaceBetween,
+                        verticalArrangement = Arrangement.Bottom,
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.surface,
-                            border = androidx.compose.foundation.BorderStroke(1.dp, outlineColor)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(
-                                    imageVector = if (isPointerMode) Icons.Default.Navigation else Icons.Default.Mouse,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    text = if (isPointerMode) stringResource(R.string.mode_pointer) else stringResource(R.string.mode_rat),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                        }
-
                         if (showLaserToggle) {
                             Surface(
                                 shape = RoundedCornerShape(16.dp),
@@ -555,7 +615,7 @@ fun MouseScreen(
                                             )
                                             if (!isConnected) {
                                                 Text(
-                                                    text = "(Requer conexão ao PC)",
+                                                    text = stringResource(R.string.laser_requires_pc),
                                                     fontSize = 9.sp,
                                                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
                                                 )
@@ -583,7 +643,7 @@ fun MouseScreen(
                                             val styles = listOf(
                                                 "dot" to "Ponto",
                                                 "spotlight" to "Holofote",
-                                                "neon_ring" to "Anel"
+                                                "neon_ring" to "Anel Neon"
                                             )
                                             styles.forEach { (key, lbl) ->
                                                 FilterChip(
@@ -632,7 +692,7 @@ fun MouseScreen(
                             }
                         } else {
                             Text(
-                                text = if (isPointerMode) "Aponte o telemóvel para o ecrã" else "Arraste o telemóvel na mesa",
+                                text = if (isPointerMode) stringResource(R.string.point_phone_screen) else stringResource(R.string.drag_phone_desk),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
                             )
@@ -670,8 +730,8 @@ fun MouseScreen(
             Text(stringResource(R.string.recenter), fontSize = 14.sp, fontWeight = FontWeight.Bold)
         }
 
-        // 6. Botões Rápidos e Macros Inferiores
-        if (bottomButtons.isNotEmpty()) {
+        // 6. Botões Rápidos e Macros Inferiores (apenas quando o centro não estiver preenchido com a grelha de botões)
+        if (bottomButtons.isNotEmpty() && centerMode != "BUTTONS") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -691,7 +751,7 @@ fun MouseScreen(
                         colors = ButtonDefaults.outlinedButtonColors(containerColor = MaterialTheme.colorScheme.surface)
                     ) {
                         Text(
-                            text = btn.label,
+                            text = localizeButtonLabel(btn.label),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1

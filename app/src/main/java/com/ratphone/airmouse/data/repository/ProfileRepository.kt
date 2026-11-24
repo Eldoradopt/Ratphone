@@ -40,11 +40,35 @@ class ProfileRepository(context: Context) {
         loadLocalProfiles()
     }
 
+    private fun sanitizeProfile(profile: MouseProfile): MouseProfile {
+        val updatedButtons = profile.layout.customButtons.map { btn ->
+            val newLabel = when (btn.label.trim()) {
+                "Slide Seg.", "Slide Seg", "Slide Avançar" -> "Next Slide"
+                "Slide Ant.", "Slide Ant", "Slide Recuar" -> "Prev Slide"
+                else -> btn.label
+            }
+            btn.copy(label = newLabel)
+        }
+        val updatedMacros = profile.macros.map { m ->
+            val newLabel = when (m.label.trim()) {
+                "Slide Seg.", "Slide Seg", "Slide Avançar" -> "Next Slide"
+                "Slide Ant.", "Slide Ant", "Slide Recuar" -> "Prev Slide"
+                else -> m.label
+            }
+            m.copy(label = newLabel)
+        }
+        return profile.copy(
+            layout = profile.layout.copy(customButtons = updatedButtons),
+            macros = updatedMacros
+        )
+    }
+
     private fun loadLocalProfiles() {
         val json = prefs.getString(KEY_CACHED_PROFILES, null)
         if (!json.isNullOrBlank()) {
             val type = object : TypeToken<List<MouseProfile>>() {}.type
-            val list: List<MouseProfile> = gson.fromJson(json, type) ?: emptyList()
+            val rawList: List<MouseProfile> = gson.fromJson(json, type) ?: emptyList()
+            val list = rawList.map { sanitizeProfile(it) }
             _profiles.value = list
         } else {
             // Inicializa com perfis pré-definidos se não houver nada guardado

@@ -132,8 +132,8 @@ data class LayoutSettings(
         fun defaultCustomButtons(): List<UserButton> = listOf(
             UserButton(id = "b1", label = "Copiar", type = "macro", action = "key_combo", keys = listOf("ctrl", "c"), zone = "BOTTOM"),
             UserButton(id = "b2", label = "Colar", type = "macro", action = "key_combo", keys = listOf("ctrl", "v"), zone = "BOTTOM"),
-            UserButton(id = "b3", label = "Slide Seg.", type = "macro", action = "key", keys = listOf("right"), zone = "BOTTOM"),
-            UserButton(id = "b4", label = "Slide Ant.", type = "macro", action = "key", keys = listOf("left"), zone = "BOTTOM")
+            UserButton(id = "b3", label = "Slide Seguinte", type = "macro", action = "key", keys = listOf("right"), zone = "BOTTOM"),
+            UserButton(id = "b4", label = "Slide Anterior", type = "macro", action = "key", keys = listOf("left"), zone = "BOTTOM")
         )
     }
 }
@@ -190,15 +190,15 @@ data class MouseProfile(
 ) {
     fun clone(newId: String = "prof_${System.currentTimeMillis()}"): MouseProfile = copy(
         id = newId,
-        name = "$name (Cópia)",
+        name = "$name - Cópia",
         updatedAt = System.currentTimeMillis()
     )
     companion object {
         fun defaultMacros(): List<MacroItem> = listOf(
             MacroItem(id = "m1", slot = 1, label = "Copiar", action = "key_combo", keys = listOf("ctrl", "c"), icon = "copy"),
             MacroItem(id = "m2", slot = 2, label = "Colar", action = "key_combo", keys = listOf("ctrl", "v"), icon = "paste"),
-            MacroItem(id = "m3", slot = 3, label = "Slide Seg.", action = "key", keys = listOf("right"), icon = "presentation"),
-            MacroItem(id = "m4", slot = 4, label = "Slide Ant.", action = "key", keys = listOf("left"), icon = "presentation")
+            MacroItem(id = "m3", slot = 3, label = "Slide Seguinte", action = "key", keys = listOf("right"), icon = "presentation"),
+            MacroItem(id = "m4", slot = 4, label = "Slide Anterior", action = "key", keys = listOf("left"), icon = "presentation")
         )
 
         fun createIsaacPreset(): MouseProfile = MouseProfile(
@@ -265,7 +265,7 @@ data class MouseProfile(
         fun createGamingMediaPreset(): MouseProfile = MouseProfile(
             id = "preset_media",
             name = "Sofá & Multimédia",
-            description = "Faixa azul lateral de volume e laser neon",
+            description = "Faixa lateral de volume e laser neon",
             icon = "media",
             accentColor = "#4CAF50", // Verde Neon
             targetMode = "TOUCHPAD",
@@ -299,17 +299,17 @@ data class MouseProfile(
                 sideStripPosition = "NONE",
                 gamepadMapping = GamepadKeyMapping.defaultWasd(),
                 customButtons = listOf(
-                    UserButton("gp1", "Saltar (Espaço)", "action", "key", listOf("space"), "touch", "#4CAF50", "MAIN"),
-                    UserButton("gp2", "Correr (Shift)", "action", "key", listOf("shift"), "touch", "#F44336", "MAIN"),
-                    UserButton("gp3", "Recarregar (R)", "action", "key", listOf("r"), "touch", "#2196F3", "MAIN"),
-                    UserButton("gp4", "Interagir (E)", "action", "key", listOf("e"), "touch", "#FFEB3B", "MAIN")
+                    UserButton("gp1", "Saltar", "action", "key", listOf("space"), "touch", "#4CAF50", "MAIN"),
+                    UserButton("gp2", "Correr", "action", "key", listOf("shift"), "touch", "#F44336", "MAIN"),
+                    UserButton("gp3", "Recarregar", "action", "key", listOf("r"), "touch", "#2196F3", "MAIN"),
+                    UserButton("gp4", "Interagir", "action", "key", listOf("e"), "touch", "#FFEB3B", "MAIN")
                 )
             ),
             macros = listOf(
-                MacroItem(id = "gm1", slot = 1, label = "Espaço (Salto)", action = "key", keys = listOf("space"), icon = "keyboard"),
-                MacroItem(id = "gm2", slot = 2, label = "Shift (Sprint)", action = "key", keys = listOf("shift"), icon = "keyboard"),
-                MacroItem(id = "gm3", slot = 3, label = "ESC (Menu)", action = "key", keys = listOf("esc"), icon = "keyboard"),
-                MacroItem(id = "gm4", slot = 4, label = "F5 (Save)", action = "key", keys = listOf("f5"), icon = "keyboard")
+                MacroItem(id = "gm1", slot = 1, label = "Espaço", action = "key", keys = listOf("space"), icon = "keyboard"),
+                MacroItem(id = "gm2", slot = 2, label = "Shift", action = "key", keys = listOf("shift"), icon = "keyboard"),
+                MacroItem(id = "gm3", slot = 3, label = "ESC", action = "key", keys = listOf("esc"), icon = "keyboard"),
+                MacroItem(id = "gm4", slot = 4, label = "F5", action = "key", keys = listOf("f5"), icon = "keyboard")
             )
         )
     }

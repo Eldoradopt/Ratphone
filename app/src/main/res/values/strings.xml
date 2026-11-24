@@ -59,4 +59,12 @@
     <string name="swipe_to_scroll">Deslizar para Scroll</string>
     <string name="gamepad_keys">Teclas</string>
     <string name="gamepad_save_keys">Guardar Teclas</string>
+    <string name="next_slide">Next Slide</string>
+    <string name="prev_slide">Prev Slide</string>
+    <string name="copy">Copiar</string>
+    <string name="paste">Colar</string>
+    <string name="black_screen">Ecrã Preto</string>
+    <string name="drag_phone_desk">Arraste o telemóvel na mesa ou mova no ar</string>
+    <string name="point_phone_screen">Aponte o telemóvel para o ecrã</string>
+    <string name="laser_requires_pc">Requer conexão ao PC</string>
 </resources>
