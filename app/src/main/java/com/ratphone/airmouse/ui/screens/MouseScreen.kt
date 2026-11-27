@@ -730,7 +730,7 @@ fun MouseScreen(
             Text(stringResource(R.string.recenter), fontSize = 14.sp, fontWeight = FontWeight.Bold)
         }
 
-        // 6. Botões Rápidos e Macros Inferiores (apenas quando o centro não estiver preenchido com a grelha de botões)
+        // 6. Botões Rápidos e Macros Inferiores (máximo de 4 botões, apenas quando o centro não estiver preenchido com a grelha de botões)
         if (bottomButtons.isNotEmpty() && centerMode != "BUTTONS") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -747,7 +747,7 @@ fun MouseScreen(
                             .weight(1f)
                             .height(38.dp),
                         shape = RoundedCornerShape(10.dp),
-                        contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp),
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
                         colors = ButtonDefaults.outlinedButtonColors(containerColor = MaterialTheme.colorScheme.surface)
                     ) {
                         Text(

@@ -77,10 +77,10 @@ fun AirMouseScreen(viewModel: AirMouseViewModel) {
     val configuration = LocalConfiguration.current
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
 
-    // Pré-preencher assim que os valores guardados estiverem disponíveis
+    // Pré-preencher assim que os valores guardados estiverem disponíveis (incluindo deep links)
     LaunchedEffect(savedServerIp, savedServerPort) {
-        if (serverIp.isBlank() && savedServerIp.isNotBlank()) serverIp = savedServerIp
-        if (serverPort.isBlank() || serverPort == "5000") serverPort = savedServerPort
+        if (savedServerIp.isNotBlank()) serverIp = savedServerIp
+        if (savedServerPort.isNotBlank()) serverPort = savedServerPort
     }
 
     // Auto-comutar de ecrã quando um perfil com targetMode diferente é selecionado
@@ -486,7 +486,8 @@ fun AirMouseScreen(viewModel: AirMouseViewModel) {
                     isConnected = isConnected,
                     connectionState = connectionState,
                     onConnect = doConnect,
-                    onDisconnect = { networkManager?.disconnect() }
+                    onDisconnect = { networkManager?.disconnect() },
+                    onDiscoverPc = { networkManager?.discoverPcServer() }
                 )
                 5 -> SettingsScreen(
                     sensitivity = sensitivity,
@@ -552,6 +553,7 @@ fun AirMouseScreen(viewModel: AirMouseViewModel) {
             currentClicksPosition = clicksPosition,
             currentSideStripPosition = sideStripPosition,
             currentButtons = customButtons,
+            profileMacros = activeProfile?.macros ?: emptyList(),
             onDismiss = { showLayoutEditorDialog = false },
             onSaveLayout = { newCenterMode, newClicksPos, newSideStripPos, newButtons ->
                 viewModel.updateLayoutConfiguration(newCenterMode, newClicksPos, newSideStripPos, newButtons)

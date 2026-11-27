@@ -2,6 +2,7 @@ package com.ratphone.airmouse.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -18,6 +19,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.ratphone.airmouse.data.model.MacroItem
 import com.ratphone.airmouse.data.model.UserButton
 
 /**
@@ -31,6 +33,7 @@ fun LayoutEditorDialog(
     currentClicksPosition: String,
     currentSideStripPosition: String,
     currentButtons: List<UserButton>,
+    profileMacros: List<MacroItem> = emptyList(),
     onDismiss: () -> Unit,
     onSaveLayout: (centerMode: String, clicksPosition: String, sideStripPosition: String, buttons: List<UserButton>) -> Unit
 ) {
@@ -219,8 +222,14 @@ fun LayoutEditorDialog(
 
     // Modal para adicionar / reconfigurar ação de um botão
     if (showAddButtonDialog || buttonToConfigure != null) {
+        val bottomCount = buttonsList.count { it.zone == "BOTTOM" || it.zone == "MAIN" }
+        val editingIsBottom = buttonToConfigure?.let { it.zone == "BOTTOM" || it.zone == "MAIN" } ?: false
+        val canUseBottomZone = editingIsBottom || bottomCount < 4
+
         ButtonActionEditorDialog(
             button = buttonToConfigure,
+            profileMacros = profileMacros,
+            canUseBottomZone = canUseBottomZone,
             onDismiss = {
                 showAddButtonDialog = false
                 buttonToConfigure = null
@@ -245,13 +254,19 @@ fun LayoutEditorDialog(
 @Composable
 fun ButtonActionEditorDialog(
     button: UserButton?,
+    profileMacros: List<MacroItem> = emptyList(),
+    canUseBottomZone: Boolean = true,
     onDismiss: () -> Unit,
     onSave: (UserButton) -> Unit
 ) {
     var label by remember { mutableStateOf(button?.label ?: "") }
     var actionType by remember { mutableStateOf(button?.action ?: "key_combo") }
     var keysInput by remember { mutableStateOf(button?.keys?.joinToString(",") ?: "ctrl,c") }
-    var zone by remember { mutableStateOf(button?.zone ?: "BOTTOM") }
+    var zone by remember {
+        mutableStateOf(
+            button?.zone ?: if (canUseBottomZone) "BOTTOM" else "SIDE_LEFT"
+        )
+    }
 
     val quickPresets = listOf(
         Triple("Copiar", "key_combo", "ctrl,c"),
@@ -272,6 +287,28 @@ fun ButtonActionEditorDialog(
         title = { Text(if (button == null) "Configurar Novo Botão" else "Editar Ação do Botão") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (profileMacros.isNotEmpty()) {
+                    Text("Macros do Perfil:", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        profileMacros.forEach { macro ->
+                            FilledTonalButton(
+                                onClick = {
+                                    label = macro.label
+                                    actionType = macro.action
+                                    keysInput = macro.keys.joinToString(",")
+                                },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                            ) {
+                                Text(macro.label, fontSize = 10.sp)
+                            }
+                        }
+                    }
+                }
                 Text("Escolher Ação Pronta:", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -311,13 +348,21 @@ fun ButtonActionEditorDialog(
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     FilterChip(
                         selected = zone == "BOTTOM",
-                        onClick = { zone = "BOTTOM" },
-                        label = { Text("Inferior") }
+                        onClick = { if (canUseBottomZone) zone = "BOTTOM" },
+                        enabled = canUseBottomZone,
+                        label = { Text("Inferior (máx. 4)") }
                     )
                     FilterChip(
                         selected = zone == "SIDE_LEFT",
                         onClick = { zone = "SIDE_LEFT" },
                         label = { Text("Lateral") }
+                    )
+                }
+                if (!canUseBottomZone) {
+                    Text(
+                        text = "Limite de 4 botões inferiores atingido. Edite ou remova um botão inferior, ou use a zona Lateral.",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.error
                     )
                 }
             }

@@ -9,7 +9,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.io.OutputStream
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.InetAddress
 import java.net.Socket
+import java.net.SocketTimeoutException
 
 class NetworkManager(private val context: Context) {
     private var socket: Socket? = null
@@ -74,6 +78,44 @@ class NetworkManager(private val context: Context) {
         } catch (e: Exception) {
             Log.e(TAG, "Falha ao converter para JSON", e)
             _connectionState.value = ConnectionState.Error("Falha no JSON: ${e.message}")
+        }
+    }
+
+    suspend fun discoverPcServer(timeoutMs: Int = 2500): Pair<String, Int>? = withContext(Dispatchers.IO) {
+        var udpSocket: DatagramSocket? = null
+        try {
+            udpSocket = DatagramSocket().apply {
+                broadcast = true
+                soTimeout = timeoutMs
+            }
+            val payload = "RATPHONE_DISCOVER".toByteArray(Charsets.UTF_8)
+            val broadcastAddr = InetAddress.getByName("255.255.255.255")
+            val packet = DatagramPacket(payload, payload.size, broadcastAddr, 5001)
+            udpSocket.send(packet)
+
+            val buf = ByteArray(1024)
+            val respPacket = DatagramPacket(buf, buf.size)
+            udpSocket.receive(respPacket)
+
+            val respStr = String(respPacket.data, 0, respPacket.length, Charsets.UTF_8)
+            val host = respPacket.address?.hostAddress ?: return@withContext null
+            val port = try {
+                val map = gson.fromJson<Map<String, Any>>(respStr, Map::class.java)
+                (map["tcp_port"] as? Number)?.toInt() ?: 5000
+            } catch (e: Exception) {
+                5000
+            }
+            Pair(host, port)
+        } catch (e: SocketTimeoutException) {
+            null
+        } catch (e: Exception) {
+            Log.e(TAG, "Erro na descoberta UDP", e)
+            null
+        } finally {
+            try {
+                udpSocket?.close()
+            } catch (_: Exception) {
+            }
         }
     }
 

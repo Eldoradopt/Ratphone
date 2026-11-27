@@ -434,11 +434,14 @@ class AirMouseViewModel : ViewModel() {
     }
 
     /** Guarda IP e porta para serem pré-preenchidos na próxima sessão */
-    fun saveServerCredentials(ip: String, port: String) {
+    fun saveServerCredentials(ip: String, port: String, openConnectionTab: Boolean = false) {
         _savedServerIp.value = ip
         _savedServerPort.value = port
         preferencesManager?.serverIp = ip
         preferencesManager?.serverPort = port
+        if (openConnectionTab) {
+            _requestedTab.value = 4
+        }
     }
 
     fun toggleLaser() {

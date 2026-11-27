@@ -5,7 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -26,6 +26,7 @@ import com.ratphone.airmouse.data.model.LayoutSettings
 import com.ratphone.airmouse.data.model.MacroItem
 import com.ratphone.airmouse.data.model.MouseDpiSettings
 import com.ratphone.airmouse.data.model.MouseProfile
+import com.ratphone.airmouse.data.model.UserButton
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -146,7 +147,7 @@ fun ProfilesScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
-                items(profiles, key = { it.id }) { profile ->
+                itemsIndexed(profiles, key = { index, p -> "${p.id}_$index" }) { _, profile ->
                     val isActive = profile.id == activeProfile?.id
                     ProfileCard(
                         profile = profile,
@@ -695,15 +696,18 @@ fun ProfileFullEditorDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Criador de Macros (${currentMacros.size}):",
+                        text = "Criador de Macros (${currentMacros.size}/4):",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary
                     )
-                    TextButton(onClick = { showAddMacroDialog = true }) {
+                    TextButton(
+                        onClick = { showAddMacroDialog = true },
+                        enabled = currentMacros.size < 4
+                    ) {
                         Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Adicionar", fontSize = 12.sp)
+                        Text(if (currentMacros.size < 4) "Adicionar" else "Máx. 4", fontSize = 12.sp)
                     }
                 }
 
@@ -755,6 +759,19 @@ fun ProfileFullEditorDialog(
                         nameError = true
                         return@Button
                     }
+                    val nonBottomButtons = (profile?.layout?.customButtons ?: emptyList()).filter { it.zone != "BOTTOM" }
+                    val macroBottomButtons = currentMacros.mapIndexed { idx, m ->
+                        UserButton(
+                            id = "macro_btn_${m.id}_$idx",
+                            label = m.label,
+                            type = "macro",
+                            action = m.action,
+                            keys = m.keys,
+                            icon = m.icon,
+                            color = accentColor,
+                            zone = "BOTTOM"
+                        )
+                    }
                     val updated = MouseProfile(
                         id = profile?.id ?: "prof_${System.currentTimeMillis()}",
                         name = name.trim(),
@@ -769,7 +786,7 @@ fun ProfileFullEditorDialog(
                             clicksPosition = clicksPosition,
                             sideStripPosition = sideStripPosition,
                             showRecenter = showVol,
-                            customButtons = profile?.layout?.customButtons ?: LayoutSettings.defaultCustomButtons(),
+                            customButtons = nonBottomButtons + macroBottomButtons,
                             gamepadMapping = profile?.layout?.gamepadMapping ?: com.ratphone.airmouse.data.model.GamepadKeyMapping.defaultWasd()
                         ),
                         macros = currentMacros

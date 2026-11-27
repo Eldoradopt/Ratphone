@@ -1,35 +1,206 @@
 #!/usr/bin/env python3
 """
-Ratphone - Laser Overlay Manager (v2.1 Robust Engine)
-Provides a seamless, DPI-aware, transparent fullscreen overlay across all monitors.
-Draws customizable presentation laser pointers (dot, spotlight, neon_ring).
+Ratphone - Laser Overlay Manager (v3.0 Per-Pixel Alpha Engine)
+Provides a smooth, anti-aliased, click-through layered window overlay using
+Win32 UpdateLayeredWindow + Pillow RGBA Gaussian glow across all monitors.
 """
 
 import threading
 import queue
 import ctypes
+from ctypes import wintypes
 
 try:
-    import tkinter as tk
     import win32api
-    import win32gui
     import win32con
+    import win32gui
+    from PIL import Image, ImageDraw, ImageFilter
     LASER_AVAILABLE = True
 except ImportError:
     LASER_AVAILABLE = False
 
 
+# Win32 constants & structures for UpdateLayeredWindow
+WS_EX_LAYERED = 0x00080000
+WS_EX_TRANSPARENT = 0x00000020
+WS_EX_TOPMOST = 0x00000008
+WS_EX_TOOLWINDOW = 0x00000080
+WS_EX_NOACTIVATE = 0x08000000
+WS_POPUP = 0x80000000
+
+ULW_ALPHA = 0x00000002
+AC_SRC_OVER = 0x00
+AC_SRC_ALPHA = 0x01
+DIB_RGB_COLORS = 0
+SW_HIDE = 0
+SW_SHOWNA = 8
+HWND_TOPMOST = -1
+SWP_NOMOVE = 0x0002
+SWP_NOSIZE = 0x0001
+SWP_NOACTIVATE = 0x0010
+SWP_SHOWWINDOW = 0x0040
+
+
+class POINT(ctypes.Structure):
+    _fields_ = [("x", ctypes.c_long), ("y", ctypes.c_long)]
+
+
+class SIZE(ctypes.Structure):
+    _fields_ = [("cx", ctypes.c_long), ("cy", ctypes.c_long)]
+
+
+class BLENDFUNCTION(ctypes.Structure):
+    _fields_ = [
+        ("BlendOp", ctypes.c_byte),
+        ("BlendFlags", ctypes.c_byte),
+        ("SourceConstantAlpha", ctypes.c_byte),
+        ("AlphaFormat", ctypes.c_byte),
+    ]
+
+
+class BITMAPINFOHEADER(ctypes.Structure):
+    _fields_ = [
+        ("biSize", wintypes.DWORD),
+        ("biWidth", ctypes.c_long),
+        ("biHeight", ctypes.c_long),
+        ("biPlanes", wintypes.WORD),
+        ("biBitCount", wintypes.WORD),
+        ("biCompression", wintypes.DWORD),
+        ("biSizeImage", wintypes.DWORD),
+        ("biXPelsPerMeter", ctypes.c_long),
+        ("biYPelsPerMeter", ctypes.c_long),
+        ("biClrUsed", wintypes.DWORD),
+        ("biClrImportant", wintypes.DWORD),
+    ]
+
+
+def _hex_to_rgb(hex_color):
+    """Parses #RRGGBB into (r, g, b), falling back to bright red."""
+    try:
+        h = hex_color.lstrip("#")
+        if len(h) == 6:
+            return int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+    except Exception:
+        pass
+    return 255, 40, 40
+
+
+def _render_laser_rgba(style, color_hex, size):
+    """
+    Renders an anti-aliased, soft-glow RGBA PIL Image for the requested laser style.
+    Uses 2x supersampling for crisp edges and GaussianBlur for smooth radial glow.
+    """
+    r, g, b = _hex_to_rgb(color_hex)
+    base_size = max(10, min(int(size), 40))
+
+    if style == "spotlight":
+        canvas_px = max(160, base_size * 8)
+    elif style == "neon_ring":
+        canvas_px = max(128, base_size * 6)
+    else:  # dot
+        canvas_px = max(96, base_size * 5)
+
+    # Ensure even dimension
+    if canvas_px % 2 != 0:
+        canvas_px += 1
+
+    scale = 2
+    hi_px = canvas_px * scale
+    cx = hi_px // 2
+    cy = hi_px // 2
+
+    glow_layer = Image.new("RGBA", (hi_px, hi_px), (0, 0, 0, 0))
+    glow_draw = ImageDraw.Draw(glow_layer)
+
+    core_layer = Image.new("RGBA", (hi_px, hi_px), (0, 0, 0, 0))
+    core_draw = ImageDraw.Draw(core_layer)
+
+    if style == "spotlight":
+        r_ring = max(34, base_size * 2.4) * scale
+        # Soft tinted aura inside spotlight
+        glow_draw.ellipse(
+            [cx - r_ring, cy - r_ring, cx + r_ring, cy + r_ring],
+            fill=(r, g, b, 34),
+            outline=(r, g, b, 210),
+            width=4 * scale,
+        )
+        glow_layer = glow_layer.filter(ImageFilter.GaussianBlur(radius=5 * scale))
+
+        # Crisp outer ring + precision center dot
+        core_draw.ellipse(
+            [cx - r_ring, cy - r_ring, cx + r_ring, cy + r_ring],
+            outline=(r, g, b, 230),
+            width=2 * scale,
+        )
+        dot_r = 4 * scale
+        core_draw.ellipse(
+            [cx - dot_r, cy - dot_r, cx + dot_r, cy + dot_r],
+            fill=(r, g, b, 255),
+            outline=(255, 255, 255, 230),
+            width=1 * scale,
+        )
+
+    elif style == "neon_ring":
+        r_ring = max(20, base_size * 1.7) * scale
+        glow_draw.ellipse(
+            [cx - r_ring, cy - r_ring, cx + r_ring, cy + r_ring],
+            outline=(r, g, b, 235),
+            width=5 * scale,
+        )
+        glow_layer = glow_layer.filter(ImageFilter.GaussianBlur(radius=6 * scale))
+
+        core_draw.ellipse(
+            [cx - r_ring, cy - r_ring, cx + r_ring, cy + r_ring],
+            outline=(r, g, b, 255),
+            width=2.5 * scale,
+        )
+        inner_r = r_ring - 3 * scale
+        core_draw.ellipse(
+            [cx - inner_r, cy - inner_r, cx + inner_r, cy + inner_r],
+            outline=(255, 255, 255, 210),
+            width=1 * scale,
+        )
+        dot_r = 3 * scale
+        core_draw.ellipse(
+            [cx - dot_r, cy - dot_r, cx + dot_r, cy + dot_r],
+            fill=(255, 255, 255, 240),
+        )
+
+    else:
+        # Clean, smooth anti-aliased glowing laser dot
+        dot_r = max(5, base_size * 0.48) * scale
+        halo_r = dot_r * 2.2
+        glow_draw.ellipse(
+            [cx - halo_r, cy - halo_r, cx + halo_r, cy + halo_r],
+            fill=(r, g, b, 150),
+        )
+        glow_layer = glow_layer.filter(ImageFilter.GaussianBlur(radius=dot_r * 0.85))
+
+        # Smooth saturated dot with subtle bright center
+        core_draw.ellipse(
+            [cx - dot_r, cy - dot_r, cx + dot_r, cy + dot_r],
+            fill=(r, g, b, 250),
+        )
+        inner_r = max(2 * scale, dot_r * 0.42)
+        core_draw.ellipse(
+            [cx - inner_r, cy - inner_r, cx + inner_r, cy + inner_r],
+            fill=(255, 255, 255, 235),
+        )
+
+    combined = Image.alpha_composite(glow_layer, core_layer)
+    return combined.resize((canvas_px, canvas_px), Image.Resampling.LANCZOS)
+
+
 class LaserManager:
-    """Thread-safe Laser Pointer overlay manager com DPI e multi-monitor support"""
+    """Thread-safe Laser Pointer overlay manager with per-pixel alpha & multi-monitor support."""
+
     def __init__(self):
         self.enabled = False
         self.color = "#FF0000"
-        self.style = "dot"          # dot, spotlight, neon_ring
+        self.style = "dot"  # dot, spotlight, neon_ring
         self.size = 14
         self._cmd_queue = queue.Queue()
         self._overlay_thread = None
-        self._root = None
-        self._canvas = None
         self.cursor_hidden = False
 
     def enable(self, color="#FF0000", length=100, style="dot", size=14):
@@ -70,165 +241,188 @@ class LaserManager:
             self._overlay_thread.start()
 
     def _run_loop(self):
-        # 1. Ativar DPI awareness para alinhamento 1:1 exato com o cursor físico
         try:
-            ctypes.windll.shcore.SetProcessDpiAwareness(2) # Per-Monitor DPI Aware
+            ctypes.windll.shcore.SetProcessDpiAwareness(2)
         except Exception:
             try:
                 ctypes.windll.user32.SetProcessDPIAware()
             except Exception:
                 pass
 
+        user32 = ctypes.windll.user32
+        gdi32 = ctypes.windll.gdi32
+
+        # Register minimal Win32 window class for layered overlay
+        wc = win32gui.WNDCLASS()
+        wc.lpfnWndProc = win32gui.DefWindowProc
+        wc.lpszClassName = "RatphoneLaserOverlayClass"
+        wc.hInstance = win32api.GetModuleHandle(None)
         try:
-            self._root = tk.Tk()
-            
-            # Cor mágica de transparência (cinza quase branco não conflituoso com DWM)
-            TRANS_COLOR = "#010101"
-            
-            self._root.attributes('-topmost', True)
-            self._root.overrideredirect(True)
-            self._root.attributes('-transparentcolor', TRANS_COLOR)
+            class_atom = win32gui.RegisterClass(wc)
+        except Exception:
+            class_atom = wc.lpszClassName
 
-            # Obter limites do Virtual Desktop completo (todos os monitores juntos)
-            user32 = ctypes.windll.user32
-            SM_XVIRTUALSCREEN = 76
-            SM_YVIRTUALSCREEN = 77
-            SM_CXVIRTUALSCREEN = 78
-            SM_CYVIRTUALSCREEN = 79
+        ex_style = (
+            WS_EX_LAYERED
+            | WS_EX_TRANSPARENT
+            | WS_EX_TOPMOST
+            | WS_EX_TOOLWINDOW
+            | WS_EX_NOACTIVATE
+        )
+        hwnd = win32gui.CreateWindowEx(
+            ex_style,
+            class_atom,
+            "RatphoneLaserOverlay",
+            WS_POPUP,
+            0,
+            0,
+            100,
+            100,
+            0,
+            0,
+            wc.hInstance,
+            None,
+        )
 
-            vx = user32.GetSystemMetrics(SM_XVIRTUALSCREEN)
-            vy = user32.GetSystemMetrics(SM_YVIRTUALSCREEN)
-            vw = user32.GetSystemMetrics(SM_CXVIRTUALSCREEN)
-            vh = user32.GetSystemMetrics(SM_CYVIRTUALSCREEN)
+        hbmp = None
+        mem_dc = None
+        img_w = 0
+        img_h = 0
 
-            self.vx = vx
-            self.vy = vy
+        def rebuild_bitmap():
+            nonlocal hbmp, mem_dc, img_w, img_h
+            if hbmp:
+                gdi32.DeleteObject(hbmp)
+                hbmp = None
+            if mem_dc:
+                gdi32.DeleteDC(mem_dc)
+                mem_dc = None
 
-            self._root.geometry(f"{vw}x{vh}+{vx}+{vy}")
+            img = _render_laser_rgba(self.style, self.color, self.size)
+            img_w, img_h = img.size
 
-            self._canvas = tk.Canvas(
-                self._root,
-                width=vw,
-                height=vh,
-                bg=TRANS_COLOR,
-                highlightthickness=0
+            # Premultiply alpha and convert RGBA -> BGRA bottom-up for Win32 DIB
+            r_ch, g_ch, b_ch, a_ch = img.split()
+            premult = Image.merge(
+                "RGBA",
+                (
+                    b_ch.point(lambda p: p),
+                    g_ch.point(lambda p: p),
+                    r_ch.point(lambda p: p),
+                    a_ch,
+                ),
             )
-            self._canvas.pack(fill=tk.BOTH, expand=True)
+            # Win32 UpdateLayeredWindow expects premultiplied BGRA
+            raw_bytes = bytearray(premult.tobytes("raw", "RGBA"))
+            for i in range(0, len(raw_bytes), 4):
+                alpha = raw_bytes[i + 3]
+                if alpha < 255:
+                    raw_bytes[i] = (raw_bytes[i] * alpha) // 255
+                    raw_bytes[i + 1] = (raw_bytes[i + 1] * alpha) // 255
+                    raw_bytes[i + 2] = (raw_bytes[i + 2] * alpha) // 255
 
-            # Tornar janela transparente a cliques (click-through)
-            try:
-                hwnd = int(self._root.frame(), 16)
-                GWL_EXSTYLE = -20
-                WS_EX_TRANSPARENT = 0x00000020
-                WS_EX_NOACTIVATE  = 0x08000000
-                style = user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
-                user32.SetWindowLongW(hwnd, GWL_EXSTYLE, style | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE)
-            except Exception:
-                pass
+            bmi = BITMAPINFOHEADER()
+            bmi.biSize = ctypes.sizeof(BITMAPINFOHEADER)
+            bmi.biWidth = img_w
+            bmi.biHeight = -img_h  # Top-down DIB
+            bmi.biPlanes = 1
+            bmi.biBitCount = 32
+            bmi.biCompression = DIB_RGB_COLORS
 
-            # Inicia escondido
-            self._root.withdraw()
+            screen_dc = user32.GetDC(0)
+            mem_dc = gdi32.CreateCompatibleDC(screen_dc)
+            bits_ptr = ctypes.c_void_p()
+            hbmp = gdi32.CreateDIBSection(
+                screen_dc,
+                ctypes.byref(bmi),
+                DIB_RGB_COLORS,
+                ctypes.byref(bits_ptr),
+                None,
+                0,
+            )
+            user32.ReleaseDC(0, screen_dc)
 
-            def poll():
-                try:
-                    while not self._cmd_queue.empty():
-                        cmd, args = self._cmd_queue.get_nowait()
-                        if cmd == "disable":
-                            self._root.withdraw()
-                        elif cmd == "enable":
-                            self.color = args[0]
-                            if len(args) > 1: self.style = args[1]
-                            if len(args) > 2: self.size = args[2]
-                            self._root.deiconify()
-                            self._root.lift()
-                            self._root.attributes('-topmost', True)
-                        elif cmd == "config":
-                            self.color, self.style, self.size = args
-                        elif cmd == "color":
-                            self.color = args[0]
-                except Exception:
-                    pass
+            if hbmp and bits_ptr.value:
+                ctypes.memmove(bits_ptr.value, bytes(raw_bytes), len(raw_bytes))
+                gdi32.SelectObject(mem_dc, hbmp)
+
+        def update_position(cx, cy):
+            if not mem_dc or not hbmp:
+                return
+            screen_dc = user32.GetDC(0)
+            pt_dst = POINT(cx - img_w // 2, cy - img_h // 2)
+            sz = SIZE(img_w, img_h)
+            pt_src = POINT(0, 0)
+            blend = BLENDFUNCTION(AC_SRC_OVER, 0, 255, AC_SRC_ALPHA)
+
+            user32.UpdateLayeredWindow(
+                hwnd,
+                screen_dc,
+                ctypes.byref(pt_dst),
+                ctypes.byref(sz),
+                mem_dc,
+                ctypes.byref(pt_src),
+                0,
+                ctypes.byref(blend),
+                ULW_ALPHA,
+            )
+            user32.ReleaseDC(0, screen_dc)
+
+        rebuild_bitmap()
+        last_pos = None
+
+        try:
+            while True:
+                # Drain pending Win32 messages so window stays responsive
+                win32gui.PumpWaitingMessages()
+
+                dirty = False
+                while not self._cmd_queue.empty():
+                    cmd, args = self._cmd_queue.get_nowait()
+                    if cmd == "disable":
+                        user32.ShowWindow(hwnd, SW_HIDE)
+                        last_pos = None
+                    elif cmd == "enable":
+                        self.color = args[0]
+                        if len(args) > 1:
+                            self.style = args[1]
+                        if len(args) > 2:
+                            self.size = args[2]
+                        dirty = True
+                        user32.ShowWindow(hwnd, SW_SHOWNA)
+                        user32.SetWindowPos(
+                            hwnd,
+                            HWND_TOPMOST,
+                            0,
+                            0,
+                            0,
+                            0,
+                            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+                        )
+                    elif cmd == "config":
+                        self.color, self.style, self.size = args
+                        dirty = True
+
+                if dirty:
+                    rebuild_bitmap()
+                    last_pos = None
 
                 if self.enabled:
-                    self._redraw()
+                    try:
+                        pos = win32gui.GetCursorPos()
+                        if pos != last_pos:
+                            update_position(pos[0], pos[1])
+                            last_pos = pos
+                    except Exception:
+                        pass
 
-                if self._root:
-                    self._root.after(16, poll) # ~60 FPS
-
-            self._root.after(16, poll)
-            self._root.mainloop()
-        except Exception:
-            pass
-
-    def _redraw(self):
-        if not self._canvas or not self.enabled:
-            return
-        try:
-            self._canvas.delete("all")
-
-            # Posição absoluta do cursor no ecrã
-            pos = win32gui.GetCursorPos()
-            # Mapear para coordenadas do Canvas (relativo ao Virtual Screen)
-            cx = pos[0] - getattr(self, 'vx', 0)
-            cy = pos[1] - getattr(self, 'vy', 0)
-
-            col = self.color if (self.color and self.color.startswith("#")) else "#FF0000"
-
-            if self.style == "spotlight":
-                # Holofote circular translúcido
-                r_spot = max(38, self.size * 3)
-                self._canvas.create_oval(
-                    cx - r_spot, cy - r_spot, cx + r_spot, cy + r_spot,
-                    fill='', outline=col, width=3
-                )
-                self._canvas.create_oval(
-                    cx - 5, cy - 5, cx + 5, cy + 5,
-                    fill=col, outline='white', width=1
-                )
-            elif self.style == "neon_ring":
-                # Anel de Neon duplo
-                r_ring = max(20, self.size * 2)
-                self._canvas.create_oval(
-                    cx - r_ring, cy - r_ring, cx + r_ring, cy + r_ring,
-                    fill='', outline=col, width=3
-                )
-                self._canvas.create_oval(
-                    cx - (r_ring - 5), cy - (r_ring - 5), cx + (r_ring - 5), cy + (r_ring - 5),
-                    fill='', outline='white', width=1
-                )
-                self._canvas.create_oval(
-                    cx - 4, cy - 4, cx + 4, cy + 4,
-                    fill=col, outline='white'
-                )
-            else:
-                # Dot Clássico: Núcleo vermelho vibrante com glow concêntrico
-                try:
-                    r = int(col[1:3], 16)
-                    g = int(col[3:5], 16)
-                    b = int(col[5:7], 16)
-                    glow_color = f'#{r:02x}{g:02x}{b:02x}'
-                except Exception:
-                    glow_color = col
-
-                # Anel externo suave
-                self._canvas.create_oval(
-                    cx - 20, cy - 20, cx + 20, cy + 20,
-                    fill='', outline=glow_color, width=1
-                )
-                # Anel médio
-                self._canvas.create_oval(
-                    cx - 12, cy - 12, cx + 12, cy + 12,
-                    fill='', outline=glow_color, width=2
-                )
-                # Ponto central brilhante
-                self._canvas.create_oval(
-                    cx - 7, cy - 7, cx + 7, cy + 7,
-                    fill=col, outline=col
-                )
-                # Destaque de centro branco
-                self._canvas.create_oval(
-                    cx - 2, cy - 2, cx + 2, cy + 2,
-                    fill='white', outline='white'
-                )
-        except Exception:
-            pass
+                threading.Event().wait(0.014)  # ~70 FPS smooth tracking
+        finally:
+            if hbmp:
+                gdi32.DeleteObject(hbmp)
+            if mem_dc:
+                gdi32.DeleteDC(mem_dc)
+            try:
+                win32gui.DestroyWindow(hwnd)
+            except Exception:
+                pass

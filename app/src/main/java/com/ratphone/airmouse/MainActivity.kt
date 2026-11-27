@@ -7,6 +7,7 @@ import android.os.Bundle
 import android.os.PowerManager
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -106,7 +107,8 @@ class MainActivity : ComponentActivity() {
 
             CompositionLocalProvider(
                 LocalContext provides localizedContext,
-                LocalConfiguration provides currentConfig
+                LocalConfiguration provides currentConfig,
+                LocalActivityResultRegistryOwner provides this@MainActivity
             ) {
                 MaterialTheme(colorScheme = colors) {
                     Surface(
@@ -154,7 +156,7 @@ class MainActivity : ComponentActivity() {
         if (data.scheme == "ratphone" && data.host == "connect") {
             val ip = data.getQueryParameter("ip") ?: return
             val port = data.getQueryParameter("port") ?: "5000"
-            viewModel.saveServerCredentials(ip, port)
+            viewModel.saveServerCredentials(ip, port, openConnectionTab = true)
         }
     }
 }

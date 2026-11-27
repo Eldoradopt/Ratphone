@@ -40,36 +40,66 @@ class ProfileRepository(context: Context) {
         loadLocalProfiles()
     }
 
-    private fun sanitizeProfile(profile: MouseProfile): MouseProfile {
-        val updatedButtons = profile.layout.customButtons.map { btn ->
+    @Suppress("SENSELESS_COMPARISON")
+    private fun sanitizeProfile(profile: MouseProfile, usedIds: MutableSet<String>): MouseProfile {
+        val safeLayout = profile.layout ?: com.ratphone.airmouse.data.model.LayoutSettings()
+        val safeButtons = (safeLayout.customButtons ?: emptyList()).map { btn ->
             val newLabel = when (btn.label.trim()) {
                 "Slide Seg.", "Slide Seg", "Slide Avançar" -> "Next Slide"
                 "Slide Ant.", "Slide Ant", "Slide Recuar" -> "Prev Slide"
                 else -> btn.label
             }
-            btn.copy(label = newLabel)
+            btn.copy(label = newLabel, keys = btn.keys ?: emptyList())
         }
-        val updatedMacros = profile.macros.map { m ->
+        val safeMacros = (profile.macros ?: MouseProfile.defaultMacros()).map { m ->
             val newLabel = when (m.label.trim()) {
                 "Slide Seg.", "Slide Seg", "Slide Avançar" -> "Next Slide"
                 "Slide Ant.", "Slide Ant", "Slide Recuar" -> "Prev Slide"
                 else -> m.label
             }
-            m.copy(label = newLabel)
+            m.copy(label = newLabel, keys = m.keys ?: emptyList())
         }
+        val safeLaser = profile.laser ?: com.ratphone.airmouse.data.model.LaserSettings()
+        val safeSettings = profile.settings ?: com.ratphone.airmouse.data.model.MouseDpiSettings()
+
+        var uniqueId = profile.id.ifBlank { "prof_${System.currentTimeMillis()}" }
+        while (!usedIds.add(uniqueId)) {
+            uniqueId = "prof_${System.currentTimeMillis()}_${java.util.UUID.randomUUID().toString().take(6)}"
+        }
+
         return profile.copy(
-            layout = profile.layout.copy(customButtons = updatedButtons),
-            macros = updatedMacros
+            id = uniqueId,
+            laser = safeLaser,
+            settings = safeSettings,
+            layout = safeLayout.copy(
+                customButtons = safeButtons,
+                gamepadMapping = safeLayout.gamepadMapping ?: com.ratphone.airmouse.data.model.GamepadKeyMapping()
+            ),
+            macros = safeMacros
         )
     }
 
     private fun loadLocalProfiles() {
         val json = prefs.getString(KEY_CACHED_PROFILES, null)
         if (!json.isNullOrBlank()) {
-            val type = object : TypeToken<List<MouseProfile>>() {}.type
-            val rawList: List<MouseProfile> = gson.fromJson(json, type) ?: emptyList()
-            val list = rawList.map { sanitizeProfile(it) }
-            _profiles.value = list
+            try {
+                val type = object : TypeToken<List<MouseProfile>>() {}.type
+                val rawList: List<MouseProfile> = gson.fromJson(json, type) ?: emptyList()
+                val usedIds = mutableSetOf<String>()
+                val list = rawList.map { sanitizeProfile(it, usedIds) }
+                _profiles.value = list
+                saveLocalProfiles(list)
+            } catch (e: Exception) {
+                val defaults = listOf(
+                    MouseProfile.createIsaacPreset(),
+                    MouseProfile.createPresentationPreset(),
+                    MouseProfile.createOfficePreset(),
+                    MouseProfile.createGamingMediaPreset(),
+                    MouseProfile.createGamingGamepadPreset()
+                )
+                saveLocalProfiles(defaults)
+                _profiles.value = defaults
+            }
         } else {
             // Inicializa com perfis pré-definidos se não houver nada guardado
             val defaults = listOf(
@@ -128,22 +158,23 @@ class ProfileRepository(context: Context) {
      */
     suspend fun createProfile(profile: MouseProfile): Result<MouseProfile> {
         _syncState.value = SyncStatus.Loading
-        // Tenta enviar para a API REST
-        val apiResult = apiClient.createProfile(profile)
-        val finalProfile = if (apiResult.isSuccess) {
-            apiResult.getOrNull() ?: profile
-        } else {
-            // Se offline, gera ID local e mantém na base de dados
-            profile.copy(id = "local_${System.currentTimeMillis()}")
+        val existingIds = _profiles.value.map { it.id }.toSet()
+        var uniqueId = profile.id.ifBlank { "prof_${System.currentTimeMillis()}" }
+        while (uniqueId in existingIds) {
+            uniqueId = "prof_${System.currentTimeMillis()}_${java.util.UUID.randomUUID().toString().take(6)}"
         }
+        val uniqueProfile = profile.copy(id = uniqueId)
 
-        val updatedList = _profiles.value + finalProfile
+        // Tenta enviar para a API REST (mantendo sempre o ID local único)
+        apiClient.createProfile(uniqueProfile)
+
+        val updatedList = _profiles.value + uniqueProfile
         _profiles.value = updatedList
         saveLocalProfiles(updatedList)
-        selectActiveProfile(finalProfile)
+        selectActiveProfile(uniqueProfile)
 
-        _syncState.value = SyncStatus.Success("Perfil '${finalProfile.name}' criado com sucesso!")
-        return Result.success(finalProfile)
+        _syncState.value = SyncStatus.Success("Perfil '${uniqueProfile.name}' criado com sucesso!")
+        return Result.success(uniqueProfile)
     }
 
     /**
