@@ -5,7 +5,6 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -17,9 +16,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -41,10 +40,12 @@ fun ConnectionScreen(
     connectionState: NetworkManager.ConnectionState = NetworkManager.ConnectionState.Disconnected,
     onConnect: () -> Unit,
     onDisconnect: () -> Unit = {},
+    @Suppress("UNUSED_PARAMETER")
     onDiscoverPc: suspend () -> Pair<String, Int>? = { null }
 ) {
     val scrollState = rememberScrollState()
     val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
     var scanStatus by remember { mutableStateOf<String?>(null) }
 
     val qrLauncher = rememberLauncherForActivityResult(ScanContract()) { result ->
@@ -173,7 +174,7 @@ fun ConnectionScreen(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = stringResource(R.string.server_config),
+                        text = "Configuração do Servidor",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
@@ -182,8 +183,8 @@ fun ConnectionScreen(
                 OutlinedTextField(
                     value = serverIp,
                     onValueChange = onServerIpChange,
-                    label = { Text(stringResource(R.string.ip_address)) },
-                    placeholder = { Text(stringResource(R.string.ip_placeholder)) },
+                    label = { Text("Endereço IP") },
+                    placeholder = { Text("Ex: 192.168.1.100") },
                     leadingIcon = {
                         Icon(Icons.Default.Lan, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                     },
@@ -204,7 +205,7 @@ fun ConnectionScreen(
                 OutlinedTextField(
                     value = serverPort,
                     onValueChange = onServerPortChange,
-                    label = { Text(stringResource(R.string.port)) },
+                    label = { Text("Porta") },
                     leadingIcon = {
                         Icon(Icons.Default.Numbers, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                     },
@@ -246,7 +247,7 @@ fun ConnectionScreen(
             }
         }
 
-        // 3. Guia Rápido de Conexão com Passos
+        // 3. Guia Rápido de Conexão & Instalação do Servidor PC
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(20.dp),
@@ -257,19 +258,20 @@ fun ConnectionScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
-                    text = stringResource(R.string.how_to_connect),
+                    text = "Como Conectar",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary
                 )
 
                 val steps = listOf(
-                    Triple(Icons.Default.Laptop, "1", "Inicie o RatphoneServer.exe no PC"),
-                    Triple(Icons.Default.Wifi, "2", "Ligue o telemóvel à mesma rede Wi-Fi"),
-                    Triple(Icons.Default.Login, "3", "Insira o IP indicado no ecrã do PC e Conecte")
+                    "1" to "Transfira o RatphoneServer.exe no PC (botão abaixo)",
+                    "2" to "Execute o servidor no Windows e permita na Firewall",
+                    "3" to "Ligue o telemóvel e o PC à mesma rede Wi-Fi",
+                    "4" to "Leia o QR Code com o ícone no campo IP e Conecte"
                 )
 
-                steps.forEach { (icon, num, text) ->
+                steps.forEach { (num, text) ->
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -295,6 +297,28 @@ fun ConnectionScreen(
                         )
                     }
                 }
+
+                Spacer(modifier = Modifier.height(4.dp))
+
+                OutlinedButton(
+                    onClick = {
+                        uriHandler.openUri("https://www.mediafire.com/file/f8meu50ncdq4r29/RatphoneServer.exe/file")
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Download,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Transferir RatphoneServer.exe (PC)",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
             }
         }
 
@@ -313,7 +337,6 @@ private fun parseQrConnectionPayload(raw: String): Pair<String, String>? {
             null
         }
     }
-    // Support plain "192.168.1.10:5000" or "192.168.1.10"
     val parts = raw.split(":")
     val ipCandidate = parts.firstOrNull()?.trim().orEmpty()
     val ipRegex = Regex("""^\d{1,3}(\.\d{1,3}){3}$""")

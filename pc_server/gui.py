@@ -51,8 +51,20 @@ SECONDARY_BTN = "#334155"
 SECONDARY_BTN_HOVER = "#475569"
 
 
+def _resource_path(filename):
+    """Resolves bundled resource path in both script and PyInstaller modes."""
+    base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+    return os.path.join(base, filename)
+
+
 def create_tray_icon_image():
-    """Generates an in-memory 64x64 app icon for the system tray."""
+    """Loads the Ratphone icon for the system tray, with drawn fallback."""
+    ico_path = _resource_path("ratphone.ico")
+    if os.path.exists(ico_path):
+        try:
+            return Image.open(ico_path).convert("RGBA").resize((64, 64), Image.Resampling.LANCZOS)
+        except Exception:
+            pass
     img = Image.new("RGBA", (64, 64), color=(0, 0, 0, 0))
     d = ImageDraw.Draw(img)
     d.rounded_rectangle([12, 8, 52, 56], radius=16, fill="#3B82F6")
@@ -68,6 +80,12 @@ class RatphoneGUI:
         self.root.geometry("690x560")
         self.root.minsize(650, 520)
         self.root.configure(bg=BG_DARK)
+        try:
+            ico_path = _resource_path("ratphone.ico")
+            if os.path.exists(ico_path):
+                self.root.iconbitmap(ico_path)
+        except Exception:
+            pass
 
         self.server = AirMouseServer()
         self.server_thread = None
