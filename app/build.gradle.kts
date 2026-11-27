@@ -5,14 +5,14 @@ plugins {
 
 android {
     namespace = "com.ratphone.airmouse"
-    compileSdk = 34
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "pt.uptomar.dam2026.RatPhone"
         minSdk = 26
-        targetSdk = 34
-        versionCode = 8
-        versionName = "1.8"
+        targetSdk = 36
+        versionCode = 9
+        versionName = "1.9"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -20,9 +20,19 @@ android {
         }
     }
 
+    signingConfigs {
+        create("release") {
+            storeFile = file("ratphone-release.jks")
+            storePassword = "ratphone2026"
+            keyAlias = "ratphone"
+            keyPassword = "ratphone2026"
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("release")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
