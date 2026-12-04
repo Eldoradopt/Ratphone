@@ -223,15 +223,15 @@ class BluetoothManager(private val context: Context) {
                 }
             }
 
-            // Tentativa 3: Reflexão (Canal 1 RFCOMM)
+            // Tentativa 3: Reflexão (Canal 4 RFCOMM — o canal 1 no Windows é reservado pelo sistema)
             if (!connected) {
                 try {
                     val method = device.javaClass.getMethod("createRfcommSocket", Int::class.javaPrimitiveType)
-                    socket = method.invoke(device, 1) as BluetoothSocket
+                    socket = method.invoke(device, 4) as BluetoothSocket
                     socket?.connect()
                     connected = true
                 } catch (e: Exception) {
-                    Log.e(TAG, "Tentativa 3 (Reflexão canal 1) falhou: ${e.message}")
+                    Log.e(TAG, "Tentativa 3 (Reflexão canal 4) falhou: ${e.message}")
                     lastException = e
                     try { socket?.close() } catch (_: Exception) {}
                     socket = null
@@ -284,6 +284,10 @@ class BluetoothManager(private val context: Context) {
             Log.d(TAG, "Enviado: $command")
         } catch (e: IOException) {
             Log.e(TAG, "Falha ao enviar comando", e)
+            try { outputStream?.close() } catch (_: Exception) {}
+            try { socket?.close() } catch (_: Exception) {}
+            outputStream = null
+            socket = null
             _connectionState.value = ConnectionState.Error("Falha no envio: ${e.message}")
         }
     }

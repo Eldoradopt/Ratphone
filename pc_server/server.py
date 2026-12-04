@@ -181,19 +181,130 @@ class AirMouseServer:
                 if not self.running:
                     break
 
+    def _register_windows_bt_sdp(self, mac_str: str, port: int):
+        """Register SPP (00001101-0000-1000-8000-00805F9B34FB) SDP record on Windows."""
+        if os.name != 'nt':
+            return None
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            class GUID(ctypes.Structure):
+                _fields_ = [
+                    ('Data1', wintypes.DWORD),
+                    ('Data2', wintypes.WORD),
+                    ('Data3', wintypes.WORD),
+                    ('Data4', ctypes.c_ubyte * 8),
+                ]
+
+            class SOCKADDR_BTH(ctypes.Structure):
+                _pack_ = 1
+                _fields_ = [
+                    ('addressFamily', wintypes.USHORT),
+                    ('btAddr', ctypes.c_uint64),
+                    ('serviceClassId', GUID),
+                    ('port', wintypes.ULONG),
+                ]
+
+            class SOCKET_ADDRESS(ctypes.Structure):
+                _fields_ = [
+                    ('lpSockaddr', ctypes.POINTER(SOCKADDR_BTH)),
+                    ('iSockaddrLength', ctypes.c_int),
+                ]
+
+            class CSADDR_INFO(ctypes.Structure):
+                _fields_ = [
+                    ('LocalAddr', SOCKET_ADDRESS),
+                    ('RemoteAddr', SOCKET_ADDRESS),
+                    ('iSocketType', ctypes.c_int),
+                    ('iProtocol', ctypes.c_int),
+                ]
+
+            class WSAQUERYSETW(ctypes.Structure):
+                _fields_ = [
+                    ('dwSize', wintypes.DWORD),
+                    ('lpszServiceInstanceName', wintypes.LPWSTR),
+                    ('lpServiceClassId', ctypes.POINTER(GUID)),
+                    ('lpVersion', ctypes.c_void_p),
+                    ('lpszComment', wintypes.LPWSTR),
+                    ('dwNameSpace', wintypes.DWORD),
+                    ('lpNSProviderId', ctypes.c_void_p),
+                    ('lpszContext', wintypes.LPWSTR),
+                    ('dwNumberOfProtocols', wintypes.DWORD),
+                    ('lpafpProtocols', ctypes.c_void_p),
+                    ('lpszQueryString', wintypes.LPWSTR),
+                    ('dwNumberOfCsAddrs', wintypes.DWORD),
+                    ('lpcsaBuffer', ctypes.POINTER(CSADDR_INFO)),
+                    ('dwOutputFlags', wintypes.DWORD),
+                    ('lpBlob', ctypes.c_void_p),
+                ]
+
+            bt_addr = int(mac_str.replace(':', ''), 16)
+            spp_guid = GUID(
+                0x00001101, 0x0000, 0x1000,
+                (ctypes.c_ubyte * 8)(0x80, 0x00, 0x00, 0x80, 0x5F, 0x9B, 0x34, 0xFB)
+            )
+            sa = SOCKADDR_BTH(32, bt_addr, spp_guid, port)
+            csa = CSADDR_INFO(
+                SOCKET_ADDRESS(ctypes.pointer(sa), ctypes.sizeof(sa)),
+                SOCKET_ADDRESS(None, 0),
+                socket.SOCK_STREAM,
+                socket.BTPROTO_RFCOMM,
+            )
+            qs = WSAQUERYSETW()
+            qs.dwSize = ctypes.sizeof(WSAQUERYSETW)
+            qs.lpszServiceInstanceName = 'Ratphone Air Mouse'
+            qs.lpServiceClassId = ctypes.pointer(spp_guid)
+            qs.lpszComment = 'Ratphone Bluetooth RFCOMM Server'
+            qs.dwNameSpace = 16  # NS_BTH
+            qs.dwNumberOfCsAddrs = 1
+            qs.lpcsaBuffer = ctypes.pointer(csa)
+
+            ws2 = ctypes.WinDLL('ws2_32', use_last_error=True)
+            res = ws2.WSASetServiceW(ctypes.byref(qs), 0, 0)  # RNRSERVICE_REGISTER
+            if res == 0:
+                return (ws2, qs, spp_guid, sa, csa)
+            self.log(f"Aviso SDP Bluetooth: erro Win32 {ctypes.get_last_error()}")
+        except Exception as e:
+            self.log(f"Aviso SDP Bluetooth: {e}")
+        return None
+
     def _run_bluetooth_server(self):
-        """Optional Bluetooth RFCOMM server (Channel 1 / SPP)"""
+        """Optional Bluetooth RFCOMM server (SPP with SDP registration on Windows)"""
         if not hasattr(socket, "AF_BLUETOOTH") or not hasattr(socket, "BTPROTO_RFCOMM"):
             self.log("ℹ️ Bluetooth RFCOMM não suportado nesta versão de Python.")
             return
 
+        sdp_handle = None
         try:
-            self.bt_sock = socket.socket(socket.AF_BLUETOOTH, socket.SOCK_STREAM, socket.BTPROTO_RFCOMM)
             bind_addr = getattr(socket, "BDADDR_ANY", "00:00:00:00:00:00")
-            self.bt_sock.bind((bind_addr, 1))
-            self.bt_sock.listen(1)
+            bound_channel = None
+            last_err = None
+            for channel in (4, 5, 6, 7, 8, 9, 10):
+                sock = None
+                try:
+                    sock = socket.socket(socket.AF_BLUETOOTH, socket.SOCK_STREAM, socket.BTPROTO_RFCOMM)
+                    sock.bind((bind_addr, channel))
+                    sock.listen(1)
+                    self.bt_sock = sock
+                    bound_channel = channel
+                    break
+                except Exception as e:
+                    last_err = e
+                    if sock:
+                        try:
+                            sock.close()
+                        except Exception:
+                            pass
+
+            if not self.bt_sock or bound_channel is None:
+                raise last_err or RuntimeError("Nenhum canal RFCOMM disponível")
+
             self.bt_sock.settimeout(1.0)
-            self.log("✓ Bluetooth RFCOMM ativo (Canal 1) - Aguardando emparelhamento/ligação...")
+            mac_str, actual_port = self.bt_sock.getsockname()
+            sdp_handle = self._register_windows_bt_sdp(mac_str, actual_port)
+            sdp_note = " (SDP SPP ativo)" if sdp_handle else ""
+            self.log(f"✓ Bluetooth RFCOMM ativo (Canal {actual_port}){sdp_note} - Aguardando ligação...")
 
             while self.running:
                 try:
@@ -204,11 +315,11 @@ class AirMouseServer:
 
                     if self.on_client_connect_cb:
                         try:
-                            self.on_client_connect_cb(f"BT ({bt_addr})", 1)
+                            self.on_client_connect_cb(f"BT ({bt_addr})", actual_port)
                         except Exception:
                             pass
 
-                    self._handle_tcp_client(bt_client, (f"BT:{bt_addr}", 1))
+                    self._handle_tcp_client(bt_client, (f"BT:{bt_addr}", actual_port))
                 except socket.timeout:
                     continue
                 except Exception as e:
@@ -218,6 +329,13 @@ class AirMouseServer:
         except Exception as e:
             self.log(f"ℹ️ Bluetooth RFCOMM indisponível neste PC: {e}")
         finally:
+            if sdp_handle:
+                try:
+                    import ctypes
+                    ws2, qs, *_ = sdp_handle
+                    ws2.WSASetServiceW(ctypes.byref(qs), 2, 0)  # RNRSERVICE_DELETE
+                except Exception:
+                    pass
             if self.bt_sock:
                 try:
                     self.bt_sock.close()
