@@ -24,6 +24,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.ratphone.airmouse.BluetoothManager
 import com.ratphone.airmouse.NetworkManager
 import com.ratphone.airmouse.R
 import com.ratphone.airmouse.SensorManager
@@ -38,10 +39,24 @@ import kotlinx.coroutines.launch
 fun AirMouseScreen(viewModel: AirMouseViewModel) {
     val coroutineScope = rememberCoroutineScope()
     val networkManager = viewModel.getNetworkManager()
+    val bluetoothManager = viewModel.getBluetoothManager()
     val sensorManager = viewModel.getSensorManager()
 
-    val connectionState by networkManager?.connectionState?.collectAsStateWithLifecycle()
+    val wifiConnectionState by networkManager?.connectionState?.collectAsStateWithLifecycle()
         ?: remember { mutableStateOf<NetworkManager.ConnectionState>(NetworkManager.ConnectionState.Disconnected) }
+    val btConnectionState by bluetoothManager?.connectionState?.collectAsStateWithLifecycle()
+        ?: remember { mutableStateOf<BluetoothManager.ConnectionState>(BluetoothManager.ConnectionState.Disconnected) }
+
+    val connectionState = remember(wifiConnectionState, btConnectionState) {
+        when (btConnectionState) {
+            is BluetoothManager.ConnectionState.Connected ->
+                NetworkManager.ConnectionState.Connected("Bluetooth: ${(btConnectionState as BluetoothManager.ConnectionState.Connected).deviceName}")
+            is BluetoothManager.ConnectionState.Connecting ->
+                if (wifiConnectionState is NetworkManager.ConnectionState.Connected) wifiConnectionState
+                else NetworkManager.ConnectionState.Connecting
+            else -> wifiConnectionState
+        }
+    }
     val sensitivity by viewModel.sensitivity.collectAsStateWithLifecycle()
     val updateRate by viewModel.updateRate.collectAsStateWithLifecycle()
     val deadZone by viewModel.deadZone.collectAsStateWithLifecycle()
@@ -67,7 +82,7 @@ fun AirMouseScreen(viewModel: AirMouseViewModel) {
     val sideStripPosition by viewModel.sideStripPosition.collectAsStateWithLifecycle()
     val customButtons by viewModel.customButtons.collectAsStateWithLifecycle()
 
-    var selectedTab by rememberSaveable { mutableStateOf(0) }
+    var selectedTab by rememberSaveable { mutableStateOf(AppTab.POINTER) }
     var showAuthorsDialog by remember { mutableStateOf(false) }
     var showLayoutEditorDialog by remember { mutableStateOf(false) }
     // Inicializar com os valores guardados (semi-permanência do IP)
@@ -85,25 +100,24 @@ fun AirMouseScreen(viewModel: AirMouseViewModel) {
 
     // Auto-comutar de ecrã quando um perfil com targetMode diferente é selecionado
     LaunchedEffect(requestedTab) {
-        requestedTab?.let { targetIdx ->
-            selectedTab = targetIdx
+        requestedTab?.let { target ->
+            selectedTab = target
             viewModel.clearRequestedTab()
         }
     }
 
     val tabs = listOf(
-        Tab(stringResource(R.string.mode_rat), Icons.Default.Mouse),
-        Tab(stringResource(R.string.mode_pointer), Icons.Default.Navigation),
-        Tab(stringResource(R.string.mode_touchpad), Icons.Default.Gesture),
-        Tab("Perfis", Icons.Default.Tune),
-        Tab(stringResource(R.string.mode_ip), Icons.Default.Wifi),
-        Tab(stringResource(R.string.mode_settings), Icons.Default.Settings)
+        Tab(AppTab.POINTER, stringResource(R.string.mode_pointer), Icons.Default.Navigation),
+        Tab(AppTab.TOUCHPAD, stringResource(R.string.mode_touchpad), Icons.Default.Gesture),
+        Tab(AppTab.PROFILES, "Perfis", Icons.Default.Tune),
+        Tab(AppTab.CONNECTION, stringResource(R.string.mode_ip), Icons.Default.Wifi),
+        Tab(AppTab.SETTINGS, stringResource(R.string.mode_settings), Icons.Default.Settings)
     )
 
     Scaffold(
         topBar = {
-            // Em modo Paisagem no Gamepad/Táctil (tab 2), ocultamos a TopBar para dar 100% de ecrã ao comando
-            if (!isLandscape || selectedTab != 2) {
+            // Em modo Paisagem no Gamepad/Táctil, ocultamos a TopBar para dar 100% de ecrã ao comando
+            if (!isLandscape || selectedTab != AppTab.TOUCHPAD) {
                 Surface(
                     color = MaterialTheme.colorScheme.surface,
                     tonalElevation = 3.dp,
@@ -159,15 +173,15 @@ fun AirMouseScreen(viewModel: AirMouseViewModel) {
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            tabs.forEachIndexed { index, tab ->
+                            tabs.forEach { tab ->
                                 IconButton(
-                                    onClick = { selectedTab = index },
+                                    onClick = { selectedTab = tab.id },
                                     modifier = Modifier.size(32.dp)
                                 ) {
                                     Icon(
                                         imageVector = tab.icon,
                                         contentDescription = tab.title,
-                                        tint = if (selectedTab == index) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                                        tint = if (selectedTab == tab.id) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
@@ -303,7 +317,7 @@ fun AirMouseScreen(viewModel: AirMouseViewModel) {
                                     },
                                     onClick = {
                                         profileMenuExpanded = false
-                                        selectedTab = 3
+                                        selectedTab = AppTab.PROFILES
                                     }
                                 )
                             }
@@ -347,10 +361,10 @@ fun AirMouseScreen(viewModel: AirMouseViewModel) {
                     containerColor = MaterialTheme.colorScheme.surface,
                     tonalElevation = 6.dp
                 ) {
-                    tabs.forEachIndexed { index, tab ->
+                    tabs.forEach { tab ->
                         NavigationBarItem(
-                            selected = selectedTab == index,
-                            onClick = { selectedTab = index },
+                            selected = selectedTab == tab.id,
+                            onClick = { selectedTab = tab.id },
                             icon = { Icon(tab.icon, contentDescription = tab.title) },
                             label = {
                                 Text(
@@ -359,7 +373,7 @@ fun AirMouseScreen(viewModel: AirMouseViewModel) {
                                     softWrap = false,
                                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                     fontSize = 11.sp,
-                                    fontWeight = if (selectedTab == index) FontWeight.Bold else FontWeight.Normal
+                                    fontWeight = if (selectedTab == tab.id) FontWeight.Bold else FontWeight.Normal
                                 )
                             },
                             colors = NavigationBarItemDefaults.colors(
@@ -386,40 +400,20 @@ fun AirMouseScreen(viewModel: AirMouseViewModel) {
                     }
                 }
             }
+            val doDisconnectAll: () -> Unit = {
+                networkManager?.disconnect()
+                bluetoothManager?.disconnect()
+            }
 
             when (selectedTab) {
-                0 -> {
-                    // Modo Rato
-                    MouseScreen(
-                        connectionState = connectionState,
-                        isConnected = isConnected,
-                        sensorManager = sensorManager,
-                        onConnect = doConnect,
-                        onDisconnect = { networkManager?.disconnect() },
-                        onLeftClick = { viewModel.sendLeftClick() },
-                        onRightClick = { viewModel.sendRightClick() },
-                        onMiddleClick = { viewModel.sendMiddleClick() },
-                        onScroll = { delta -> viewModel.sendScroll(delta) },
-                        onRecenter = { viewModel.recenter() },
-                        showLaserToggle = false,
-                        isPointerMode = false,
-                        centerMode = centerMode,
-                        clicksPosition = clicksPosition,
-                        sideStripPosition = sideStripPosition,
-                        customButtons = customButtons,
-                        onExecuteUserButton = { viewModel.executeUserButton(it) },
-                        onTouchDelta = { dx, dy -> viewModel.sendTouchDelta(dx, dy) },
-                        onEditLayoutClick = { showLayoutEditorDialog = true }
-                    )
-                }
-                1 -> {
+                AppTab.POINTER -> {
                     // Modo Ponteiro
                     MouseScreen(
                         connectionState = connectionState,
                         isConnected = isConnected,
                         sensorManager = sensorManager,
                         onConnect = doConnect,
-                        onDisconnect = { networkManager?.disconnect() },
+                        onDisconnect = doDisconnectAll,
                         onLeftClick = { viewModel.sendLeftClick() },
                         onRightClick = { viewModel.sendRightClick() },
                         onMiddleClick = { viewModel.sendMiddleClick() },
@@ -442,13 +436,13 @@ fun AirMouseScreen(viewModel: AirMouseViewModel) {
                         onEditLayoutClick = { showLayoutEditorDialog = true }
                     )
                 }
-                2 -> {
+                AppTab.TOUCHPAD -> {
                     // Modo Touchpad & Gamepad HUD Virtual
                     TouchpadScreen(
                         connectionState = connectionState,
                         isConnected = isConnected,
                         onConnect = doConnect,
-                        onDisconnect = { networkManager?.disconnect() },
+                        onDisconnect = doDisconnectAll,
                         onLeftClick = { viewModel.sendLeftClick() },
                         onRightClick = { viewModel.sendRightClick() },
                         onMiddleClick = { viewModel.sendMiddleClick() },
@@ -463,7 +457,7 @@ fun AirMouseScreen(viewModel: AirMouseViewModel) {
                         onUpdateGamepadMapping = { viewModel.updateGamepadMapping(it) }
                     )
                 }
-                3 -> {
+                AppTab.PROFILES -> {
                     // Modo Perfis (Cloud Synapse - REST API CRUD)
                     com.ratphone.airmouse.ui.screens.ProfilesScreen(
                         profiles = profiles,
@@ -478,7 +472,7 @@ fun AirMouseScreen(viewModel: AirMouseViewModel) {
                         onRestorePresets = { viewModel.restoreFactoryPresets() }
                     )
                 }
-                4 -> ConnectionScreen(
+                AppTab.CONNECTION -> ConnectionScreen(
                     serverIp = serverIp,
                     onServerIpChange = { serverIp = it },
                     serverPort = serverPort,
@@ -486,10 +480,10 @@ fun AirMouseScreen(viewModel: AirMouseViewModel) {
                     isConnected = isConnected,
                     connectionState = connectionState,
                     onConnect = doConnect,
-                    onDisconnect = { networkManager?.disconnect() },
-                    onDiscoverPc = { networkManager?.discoverPcServer() }
+                    onDisconnect = doDisconnectAll,
+                    bluetoothManager = bluetoothManager
                 )
-                5 -> SettingsScreen(
+                AppTab.SETTINGS -> SettingsScreen(
                     sensitivity = sensitivity,
                     onSensitivityChange = { viewModel.setSensitivity(it) },
                     scrollSensitivity = scrollSensitivity,
@@ -566,7 +560,8 @@ fun AirMouseScreen(viewModel: AirMouseViewModel) {
             is NetworkManager.ConnectionState.Connected -> {
                 viewModel.updateConnectionState(true)
             }
-            is NetworkManager.ConnectionState.Disconnected -> {
+            is NetworkManager.ConnectionState.Disconnected,
+            is NetworkManager.ConnectionState.Error -> {
                 viewModel.updateConnectionState(false)
             }
             else -> {}
@@ -576,17 +571,14 @@ fun AirMouseScreen(viewModel: AirMouseViewModel) {
     // Definir modo e recentrar ao mudar de tab
     LaunchedEffect(selectedTab) {
         when (selectedTab) {
-            0 -> {
-                viewModel.setMode(MouseMode.RAT)
-                viewModel.recenter()
-            }
-            1 -> {
+            AppTab.POINTER -> {
                 viewModel.setMode(MouseMode.POINTER)
                 viewModel.recenter()
             }
-            2 -> viewModel.setMode(MouseMode.TOUCHPAD)
+            AppTab.TOUCHPAD -> viewModel.setMode(MouseMode.TOUCHPAD)
+            else -> {}
         }
     }
 }
 
-data class Tab(val title: String, val icon: androidx.compose.ui.graphics.vector.ImageVector)
+data class Tab(val id: AppTab, val title: String, val icon: androidx.compose.ui.graphics.vector.ImageVector)

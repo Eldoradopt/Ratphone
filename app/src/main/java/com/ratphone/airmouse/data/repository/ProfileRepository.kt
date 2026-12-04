@@ -36,8 +36,19 @@ class ProfileRepository(context: Context) {
     }
 
     init {
+        val savedBaseUrl = prefs.getString(KEY_API_BASE_URL, null)
+        if (!savedBaseUrl.isNullOrBlank()) {
+            apiClient.setBaseUrl(savedBaseUrl)
+        }
         // Carrega dados da base de dados local imediatamente
         loadLocalProfiles()
+    }
+
+    fun getApiBaseUrl(): String = apiClient.getBaseUrl()
+
+    fun setApiBaseUrl(url: String) {
+        apiClient.setBaseUrl(url)
+        prefs.edit().putString(KEY_API_BASE_URL, apiClient.getBaseUrl()).apply()
     }
 
     @Suppress("SENSELESS_COMPARISON")
@@ -132,10 +143,14 @@ class ProfileRepository(context: Context) {
      * Sincroniza perfis com a REST API
      */
     suspend fun fetchProfilesFromApi(): Result<List<MouseProfile>> {
+        if (_syncState.value is SyncStatus.Loading) {
+            return Result.success(_profiles.value)
+        }
         _syncState.value = SyncStatus.Loading
         val result = apiClient.getProfiles()
         return if (result.isSuccess) {
-            val remoteList = result.getOrNull() ?: emptyList()
+            val usedIds = mutableSetOf<String>()
+            val remoteList = (result.getOrNull() ?: emptyList()).map { sanitizeProfile(it, usedIds) }
             // Mescla remotas com locais para não perder edições locais offline
             val mergedMap = (_profiles.value + remoteList).associateBy { it.id }
             val finalList = mergedMap.values.toList()
@@ -165,15 +180,18 @@ class ProfileRepository(context: Context) {
         }
         val uniqueProfile = profile.copy(id = uniqueId)
 
-        // Tenta enviar para a API REST (mantendo sempre o ID local único)
-        apiClient.createProfile(uniqueProfile)
-
         val updatedList = _profiles.value + uniqueProfile
         _profiles.value = updatedList
         saveLocalProfiles(updatedList)
         selectActiveProfile(uniqueProfile)
 
-        _syncState.value = SyncStatus.Success("Perfil '${uniqueProfile.name}' criado com sucesso!")
+        val apiResult = apiClient.createProfile(uniqueProfile)
+        if (apiResult.isSuccess) {
+            _syncState.value = SyncStatus.Success("Perfil '${uniqueProfile.name}' criado e sincronizado!")
+        } else {
+            val err = apiResult.exceptionOrNull()?.message ?: "offline"
+            _syncState.value = SyncStatus.Error("Guardado localmente (nuvem: $err)")
+        }
         return Result.success(uniqueProfile)
     }
 
@@ -182,7 +200,6 @@ class ProfileRepository(context: Context) {
      */
     suspend fun updateProfile(profile: MouseProfile): Result<MouseProfile> {
         _syncState.value = SyncStatus.Loading
-        apiClient.updateProfile(profile) // chamada REST assíncrona
 
         val updatedList = _profiles.value.map { if (it.id == profile.id) profile else it }
         _profiles.value = updatedList
@@ -192,7 +209,13 @@ class ProfileRepository(context: Context) {
             _activeProfile.value = profile
         }
 
-        _syncState.value = SyncStatus.Success("Perfil '${profile.name}' atualizado!")
+        val apiResult = apiClient.updateProfile(profile)
+        if (apiResult.isSuccess) {
+            _syncState.value = SyncStatus.Success("Perfil '${profile.name}' atualizado!")
+        } else {
+            val err = apiResult.exceptionOrNull()?.message ?: "offline"
+            _syncState.value = SyncStatus.Error("Atualizado localmente (nuvem: $err)")
+        }
         return Result.success(profile)
     }
 
@@ -201,7 +224,6 @@ class ProfileRepository(context: Context) {
      */
     suspend fun deleteProfile(profileId: String): Result<Boolean> {
         _syncState.value = SyncStatus.Loading
-        apiClient.deleteProfile(profileId) // chamada REST assíncrona
 
         val updatedList = _profiles.value.filterNot { it.id == profileId }
         _profiles.value = updatedList
@@ -211,7 +233,13 @@ class ProfileRepository(context: Context) {
             _activeProfile.value = updatedList.firstOrNull()
         }
 
-        _syncState.value = SyncStatus.Success("Perfil eliminado com sucesso!")
+        val apiResult = apiClient.deleteProfile(profileId)
+        if (apiResult.isSuccess) {
+            _syncState.value = SyncStatus.Success("Perfil eliminado com sucesso!")
+        } else {
+            val err = apiResult.exceptionOrNull()?.message ?: "offline"
+            _syncState.value = SyncStatus.Error("Eliminado localmente (nuvem: $err)")
+        }
         return Result.success(true)
     }
 
@@ -248,5 +276,6 @@ class ProfileRepository(context: Context) {
     companion object {
         private const val KEY_CACHED_PROFILES = "cached_mouse_profiles"
         private const val KEY_ACTIVE_PROFILE_ID = "active_profile_id"
+        private const val KEY_API_BASE_URL = "api_base_url"
     }
 }

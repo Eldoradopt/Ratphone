@@ -4,6 +4,8 @@ import android.content.Context
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.google.gson.Gson
+import com.ratphone.airmouse.BluetoothManager
 import com.ratphone.airmouse.NetworkManager
 import com.ratphone.airmouse.SensorManager
 import com.ratphone.airmouse.data.PreferencesManager
@@ -20,16 +22,26 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 enum class MouseMode {
-    RAT,        // Rato normal sem eixo Z
-    POINTER,    // Air mouse com giroscópio (Poteiro) + laser pointer opcional
+    RAT,        // Rato normal sem eixo Z (oculto na UI)
+    POINTER,    // Air mouse com giroscópio (Ponteiro) + laser pointer opcional
     TOUCHPAD    // Touchpad sem sensores
+}
+
+enum class AppTab {
+    POINTER,
+    TOUCHPAD,
+    PROFILES,
+    CONNECTION,
+    SETTINGS
 }
 
 class AirMouseViewModel : ViewModel() {
     private var networkManager: NetworkManager? = null
+    private var bluetoothManager: BluetoothManager? = null
     private var sensorManager: SensorManager? = null
     private var preferencesManager: PreferencesManager? = null
     private var profileRepository: ProfileRepository? = null
+    private val gson = Gson()
 
     // Cloud Synapse Profile state
     private val _profiles = MutableStateFlow<List<MouseProfile>>(emptyList())
@@ -126,7 +138,7 @@ class AirMouseViewModel : ViewModel() {
                         "action" to btn.action,
                         "keys" to btn.keys
                     )
-                    networkManager?.sendJsonCommand(cmd)
+                    sendTransportJson(cmd)
                 }
             }
         }
@@ -150,7 +162,7 @@ class AirMouseViewModel : ViewModel() {
     private val _isConnected = MutableStateFlow(false)
     val isConnected: StateFlow<Boolean> = _isConnected
 
-    private val _currentMode = MutableStateFlow(MouseMode.RAT)
+    private val _currentMode = MutableStateFlow(MouseMode.POINTER)
     val currentMode: StateFlow<MouseMode> = _currentMode
 
     private val _touchDelta = MutableStateFlow(Pair(0f, 0f))
@@ -203,6 +215,7 @@ class AirMouseViewModel : ViewModel() {
         // Guard against re-initialization on configuration changes (screen rotation)
         if (networkManager != null) return
         networkManager = NetworkManager(context)
+        bluetoothManager = BluetoothManager(context)
         sensorManager = SensorManager(context)
         preferencesManager = PreferencesManager(context)
         profileRepository = ProfileRepository(context)
@@ -238,6 +251,15 @@ class AirMouseViewModel : ViewModel() {
                 }
             }
         }
+        viewModelScope.launch {
+            profileRepository?.syncState?.collect { status ->
+                when (status) {
+                    is ProfileRepository.SyncStatus.Success -> _syncMessage.value = status.message
+                    is ProfileRepository.SyncStatus.Error -> _syncMessage.value = status.message
+                    else -> {}
+                }
+            }
+        }
     }
 
     fun applyProfileSettings(profile: MouseProfile) {
@@ -270,15 +292,15 @@ class AirMouseViewModel : ViewModel() {
                 "laser_color" to profile.laser.color,
                 "laser_style" to profile.laser.style
             )
-            networkManager?.sendJsonCommand(jsonCmd)
+            sendTransportJson(jsonCmd)
             if (_laserEnabled.value) {
                 sendLaserConfig(profile.laser.color, profile.laser.style, profile.laser.size)
             }
         }
     }
 
-    private val _requestedTab = MutableStateFlow<Int?>(null)
-    val requestedTab: StateFlow<Int?> = _requestedTab.asStateFlow()
+    private val _requestedTab = MutableStateFlow<AppTab?>(null)
+    val requestedTab: StateFlow<AppTab?> = _requestedTab.asStateFlow()
 
     fun clearRequestedTab() {
         _requestedTab.value = null
@@ -287,12 +309,11 @@ class AirMouseViewModel : ViewModel() {
     fun selectProfile(profile: MouseProfile) {
         profileRepository?.selectActiveProfile(profile)
         applyProfileSettings(profile)
-        val targetTabIndex = when (profile.targetMode) {
-            "POINTER" -> 1
-            "GAMEPAD", "TOUCHPAD", "TOUCHPAD_MOUSE" -> 2
-            else -> 0
+        val targetTab = when (profile.targetMode) {
+            "GAMEPAD", "TOUCHPAD", "TOUCHPAD_MOUSE" -> AppTab.TOUCHPAD
+            else -> AppTab.POINTER
         }
-        _requestedTab.value = targetTabIndex
+        _requestedTab.value = targetTab
         _syncMessage.value = "Perfil '${profile.name}' ativado!"
         viewModelScope.launch {
             delay(2500)
@@ -359,19 +380,19 @@ class AirMouseViewModel : ViewModel() {
                 "action" to macro.action,
                 "keys" to macro.keys
             )
-            networkManager?.sendJsonCommand(cmd)
+            sendTransportJson(cmd)
         }
     }
 
     fun sendKeyDown(key: String) {
         viewModelScope.launch(Dispatchers.IO) {
-            networkManager?.sendCommand("kd$key")
+            sendTransportCommand("kd$key")
         }
     }
 
     fun sendKeyUp(key: String) {
         viewModelScope.launch(Dispatchers.IO) {
-            networkManager?.sendCommand("ku$key")
+            sendTransportCommand("ku$key")
         }
     }
 
@@ -382,7 +403,7 @@ class AirMouseViewModel : ViewModel() {
                 "action" to "key",
                 "keys" to listOf(key)
             )
-            networkManager?.sendJsonCommand(cmd)
+            sendTransportJson(cmd)
         }
     }
 
@@ -395,11 +416,32 @@ class AirMouseViewModel : ViewModel() {
                 "style" to style,
                 "size" to size
             )
-            networkManager?.sendJsonCommand(jsonCmd)
+            sendTransportJson(jsonCmd)
+        }
+    }
+
+    private fun sendTransportCommand(command: String) {
+        val btConnected = bluetoothManager?.connectionState?.value is BluetoothManager.ConnectionState.Connected
+        val wifiConnected = networkManager?.connectionState?.value is NetworkManager.ConnectionState.Connected
+        if (btConnected) {
+            bluetoothManager?.sendCommand(command)
+        } else if (wifiConnected) {
+            networkManager?.sendCommand(command)
+        }
+    }
+
+    private fun sendTransportJson(command: Map<String, Any>) {
+        val btConnected = bluetoothManager?.connectionState?.value is BluetoothManager.ConnectionState.Connected
+        val wifiConnected = networkManager?.connectionState?.value is NetworkManager.ConnectionState.Connected
+        if (btConnected) {
+            bluetoothManager?.sendCommand(gson.toJson(command))
+        } else if (wifiConnected) {
+            networkManager?.sendJsonCommand(command)
         }
     }
 
     fun getNetworkManager() = networkManager
+    fun getBluetoothManager() = bluetoothManager
     fun getSensorManager() = sensorManager
     fun getPreferencesManager() = preferencesManager
 
@@ -428,7 +470,7 @@ class AirMouseViewModel : ViewModel() {
             if (cursorDx != 0 || cursorDy != 0) {
                 touchSubX -= cursorDx
                 touchSubY -= cursorDy
-                networkManager?.sendCommand("m$cursorDx,$cursorDy")
+                sendTransportCommand("m$cursorDx,$cursorDy")
             }
         }
     }
@@ -440,7 +482,7 @@ class AirMouseViewModel : ViewModel() {
         preferencesManager?.serverIp = ip
         preferencesManager?.serverPort = port
         if (openConnectionTab) {
-            _requestedTab.value = 4
+            _requestedTab.value = AppTab.CONNECTION
         }
     }
 
@@ -456,14 +498,14 @@ class AirMouseViewModel : ViewModel() {
                     "style" to _laserStyle.value,
                     "size" to (_activeProfile.value?.laser?.size ?: 12)
                 )
-                networkManager?.sendJsonCommand(jsonCmd)
+                sendTransportJson(jsonCmd)
             } else {
                 // Enviar comando JSON para desativar laser
                 val jsonCmd = mapOf(
                     "type" to "laser",
                     "action" to "disable"
                 )
-                networkManager?.sendJsonCommand(jsonCmd)
+                sendTransportJson(jsonCmd)
             }
         }
     }
@@ -478,7 +520,7 @@ class AirMouseViewModel : ViewModel() {
                     "type" to "laser_color",
                     "color" to color
                 )
-                networkManager?.sendJsonCommand(jsonCmd)
+                sendTransportJson(jsonCmd)
             }
         }
     }
@@ -494,7 +536,7 @@ class AirMouseViewModel : ViewModel() {
                     "style" to style,
                     "size" to (_activeProfile.value?.laser?.size ?: 14)
                 )
-                networkManager?.sendJsonCommand(jsonCmd)
+                sendTransportJson(jsonCmd)
             }
         }
     }
@@ -632,7 +674,7 @@ class AirMouseViewModel : ViewModel() {
                                 mouseSubX -= dx
                                 mouseSubY -= dy
                                 withContext(Dispatchers.IO) {
-                                    networkManager?.sendCommand("m$dx,$dy")
+                                    sendTransportCommand("m$dx,$dy")
                                 }
                             }
                         }
@@ -665,7 +707,7 @@ class AirMouseViewModel : ViewModel() {
                                     pointerSubX -= dx
                                     pointerSubY -= dy
                                     withContext(Dispatchers.IO) {
-                                        networkManager?.sendCommand("m$dx,$dy")
+                                        sendTransportCommand("m$dx,$dy")
                                     }
                                 }
                             }
@@ -686,19 +728,19 @@ class AirMouseViewModel : ViewModel() {
 
     fun sendLeftClick() {
         viewModelScope.launch(Dispatchers.IO) {
-            networkManager?.sendCommand("cl")
+            sendTransportCommand("cl")
         }
     }
 
     fun sendRightClick() {
         viewModelScope.launch(Dispatchers.IO) {
-            networkManager?.sendCommand("cr")
+            sendTransportCommand("cr")
         }
     }
 
     fun sendMiddleClick() {
         viewModelScope.launch(Dispatchers.IO) {
-            networkManager?.sendCommand("cm")
+            sendTransportCommand("cm")
         }
     }
 
@@ -706,7 +748,7 @@ class AirMouseViewModel : ViewModel() {
         viewModelScope.launch(Dispatchers.IO) {
             val scaledDelta = (delta * _scrollSensitivity.value).toInt()
             if (scaledDelta != 0) {
-                networkManager?.sendCommand("sc$scaledDelta")
+                sendTransportCommand("sc$scaledDelta")
             }
         }
     }
@@ -726,6 +768,7 @@ class AirMouseViewModel : ViewModel() {
         super.onCleared()
         stopMotionControl()
         networkManager?.disconnect()
+        bluetoothManager?.disconnect()
     }
 
     companion object {

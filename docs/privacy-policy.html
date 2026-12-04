@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Política de Privacidade — Ratphone</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --text: #1e293b;
+      --muted: #475569;
+      --accent: #1e88e5;
+      --border: #e2e8f0;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0f172a;
+        --card: #1e293b;
+        --text: #f1f5f9;
+        --muted: #cbd5e1;
+        --accent: #60a5fa;
+        --border: #334155;
+      }
+    }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+      margin: 0;
+      padding: 24px 16px;
+    }
+    main {
+      max-width: 780px;
+      margin: 0 auto;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 32px;
+      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.05);
+    }
+    h1 {
+      margin-top: 0;
+      color: var(--accent);
+      font-size: 1.8rem;
+    }
+    h2 {
+      margin-top: 1.6rem;
+      font-size: 1.15rem;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 4px;
+    }
+    p, li {
+      color: var(--muted);
+    }
+    .meta {
+      font-size: 0.9rem;
+      color: var(--muted);
+      margin-bottom: 24px;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Política de Privacidade — Ratphone</h1>
+    <p class="meta">
+      <strong>Aplicação:</strong> Ratphone (<code>pt.uptomar.dam2026.RatPhone</code>)<br />
+      <strong>Última atualização:</strong> Dezembro de 2026<br />
+      <strong>Contexto:</strong> Projeto académico — Desenvolvimento de Aplicações Móveis (IPT)
+    </p>
+
+    <p>
+      A aplicação <strong>Ratphone</strong> respeita a sua privacidade. Esta política explica de forma simples e transparente quais as permissões utilizadas e como os dados são tratados.
+    </p>
+
+    <h2>1. Recolha de Dados Pessoais</h2>
+    <p>
+      A aplicação <strong>não recolhe, não armazena em servidores próprios e não partilha com terceiros</strong> quaisquer dados pessoais identificáveis (nome, e-mail, número de telefone, localização ou identificadores de publicidade). Não existem anúncios nem ferramentas de rastreamento/analytics.
+    </p>
+
+    <h2>2. Permissões Utilizadas e Finalidade</h2>
+    <ul>
+      <li>
+        <strong>Câmara (<code>CAMERA</code>):</strong> Utilizada exclusivamente no dispositivo para ler o código QR apresentado pelo servidor do PC, permitindo preencher o endereço IP e a porta sem digitação manual. Nenhuma imagem ou vídeo é gravado, armazenado ou enviado para a internet.
+      </li>
+      <li>
+        <strong>Rede Local / Internet (<code>INTERNET</code>, <code>ACCESS_NETWORK_STATE</code>, <code>ACCESS_WIFI_STATE</code>):</strong> Utilizadas para comunicar diretamente com o servidor Ratphone instalado no computador do próprio utilizador (via TCP na rede local) e para sincronização opcional de perfis de configuração através de uma API REST.
+      </li>
+      <li>
+        <strong>Bluetooth (<code>BLUETOOTH_CONNECT</code>, <code>BLUETOOTH_SCAN</code>):</strong> Utilizadas como método alternativo de ligação direta entre o telemóvel e o computador do utilizador via RFCOMM/SPP. A app declara a flag <code>neverForLocation</code> e <strong>não utiliza o Bluetooth para determinar a localização</strong> do utilizador.
+      </li>
+      <li>
+        <strong>Manter ecrã ligado (<code>WAKE_LOCK</code>):</strong> Impede que o ecrã do telemóvel se desligue enquanto está a ser utilizado como ponteiro ou touchpad.
+      </li>
+    </ul>
+
+    <h2>3. Armazenamento Local</h2>
+    <p>
+      As preferências da aplicação (sensibilidade, idioma, tema, último endereço IP/porta e perfis personalizados) são guardadas apenas localmente no dispositivo através do mecanismo padrão <code>SharedPreferences</code> do Android.
+    </p>
+
+    <h2>4. Segurança e Alterações</h2>
+    <p>
+      Toda a comunicação de controlo (movimentos, cliques e teclas) ocorre diretamente entre o seu telemóvel e o seu computador. Caso esta política seja atualizada para novas funcionalidades, a data no topo desta página será revista.
+    </p>
+
+    <h2>5. Contacto</h2>
+    <p>
+      Para questões relacionadas com esta aplicação académica ou com esta Política de Privacidade, utilize o repositório oficial do projeto ou contacte a equipa responsável na disciplina de Desenvolvimento de Aplicações Móveis (IPT).
+    </p>
+  </main>
+</body>
+</html>

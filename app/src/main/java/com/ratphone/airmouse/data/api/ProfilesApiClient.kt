@@ -10,181 +10,150 @@ import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
 import java.net.URL
+import java.net.UnknownHostException
 
 /**
  * Cliente HTTP REST para consumo da API de Perfis na Nuvem (Cloud Synapse)
- * Suporta GET, POST, PUT, DELETE sem necessidade de dependências pesadas externas.
+ * Suporta GET, POST, PUT, DELETE com gestão segura de recursos e erros legíveis.
  */
 class ProfilesApiClient {
     private val gson = Gson()
-    
-    // Endpoint REST configurável (pode ser MockAPI, JSON-server ou mock dinâmico)
-    // Default base URL para testes REST padrão
-    private var baseUrl: String = "https://jsonplaceholder.typicode.com"
+    private var baseUrl: String = DEFAULT_BASE_URL
 
     fun setBaseUrl(url: String) {
-        baseUrl = url.trimEnd('/')
+        val cleaned = url.trim().trimEnd('/')
+        if (cleaned.startsWith("http://") || cleaned.startsWith("https://")) {
+            baseUrl = cleaned
+        }
+    }
+
+    fun getBaseUrl(): String = baseUrl
+
+    private fun resourcePath(): String =
+        if (baseUrl.contains("jsonplaceholder.typicode.com", ignoreCase = true)) "posts" else "profiles"
+
+    private fun resolveRemoteId(localId: String): String {
+        if (baseUrl.contains("jsonplaceholder.typicode.com", ignoreCase = true)) {
+            val digits = localId.filter { it.isDigit() }
+            return if (digits.length in 1..3) digits else "1"
+        }
+        return localId.ifBlank { "1" }
+    }
+
+    private suspend fun executeRequest(
+        method: String,
+        endpointUrl: String,
+        body: String? = null
+    ): Result<String> = withContext(Dispatchers.IO) {
+        var conn: HttpURLConnection? = null
+        try {
+            val url = URL(endpointUrl)
+            conn = (url.openConnection() as HttpURLConnection).apply {
+                requestMethod = method
+                connectTimeout = TIMEOUT_MS
+                readTimeout = TIMEOUT_MS
+                setRequestProperty("Accept", "application/json")
+                if (body != null) {
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                }
+            }
+
+            if (body != null) {
+                OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { writer ->
+                    writer.write(body)
+                    writer.flush()
+                }
+            }
+
+            val responseCode = conn.responseCode
+            val stream = if (responseCode in 200..299) conn.inputStream else conn.errorStream
+            val responseText = stream?.let { s ->
+                BufferedReader(InputStreamReader(s, Charsets.UTF_8)).use { it.readText() }
+            }.orEmpty()
+
+            if (responseCode in 200..299) {
+                Result.success(responseText)
+            } else {
+                val detail = responseText.take(120).ifBlank { "sem detalhes" }
+                Result.failure(Exception("Erro HTTP $responseCode ($detail)"))
+            }
+        } catch (e: UnknownHostException) {
+            Log.e(TAG, "Sem ligação à internet ($method $endpointUrl)", e)
+            Result.failure(Exception("Sem ligação à internet ou servidor inacessível"))
+        } catch (e: SocketTimeoutException) {
+            Log.e(TAG, "Timeout ($method $endpointUrl)", e)
+            Result.failure(Exception("Tempo de espera esgotado ao contactar a API"))
+        } catch (e: Exception) {
+            Log.e(TAG, "Falha no $method $endpointUrl", e)
+            Result.failure(Exception(e.message ?: "Erro de comunicação com a API"))
+        } finally {
+            conn?.disconnect()
+        }
     }
 
     /**
      * GET: Lista todos os perfis disponíveis na API
      */
-    suspend fun getProfiles(): Result<List<MouseProfile>> = withContext(Dispatchers.IO) {
-        try {
-            val url = URL("$baseUrl/posts?_limit=10")
-            val conn = (url.openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = 6000
-                readTimeout = 6000
-                setRequestProperty("Accept", "application/json")
-            }
+    suspend fun getProfiles(): Result<List<MouseProfile>> {
+        val path = resourcePath()
+        val query = if (path == "posts") "?_limit=10" else ""
+        return executeRequest("GET", "$baseUrl/$path$query").mapCatching { response ->
+            val type = object : TypeToken<List<Map<String, Any>>>() {}.type
+            val rawList: List<Map<String, Any>> = gson.fromJson(response, type) ?: emptyList()
 
-            val responseCode = conn.responseCode
-            if (responseCode in 200..299) {
-                val reader = BufferedReader(InputStreamReader(conn.inputStream))
-                val response = reader.readText()
-                reader.close()
-                conn.disconnect()
-
-                // Converte resposta para perfis estruturados
-                val type = object : TypeToken<List<Map<String, Any>>>() {}.type
-                val rawList: List<Map<String, Any>> = gson.fromJson(response, type) ?: emptyList()
-                
-                // Mapeia posts da API para perfis se for endpoint genérico, ou lê direto se MockAPI
-                val profiles = if (rawList.isNotEmpty() && rawList.first().containsKey("settings")) {
-                    val profileType = object : TypeToken<List<MouseProfile>>() {}.type
-                    gson.fromJson(response, profileType)
-                } else {
-                    // Predefinições integradas com IDs dos posts da API
-                    listOf(
-                        MouseProfile.createPresentationPreset().copy(id = "1"),
-                        MouseProfile.createOfficePreset().copy(id = "2"),
-                        MouseProfile.createGamingMediaPreset().copy(id = "3")
-                    )
-                }
-                Result.success(profiles)
+            if (rawList.isNotEmpty() && rawList.first().containsKey("settings")) {
+                val profileType = object : TypeToken<List<MouseProfile>>() {}.type
+                gson.fromJson<List<MouseProfile>>(response, profileType) ?: emptyList()
             } else {
-                conn.disconnect()
-                Result.failure(Exception("Erro HTTP $responseCode ao carregar perfis"))
+                // Endpoint de demonstração (JSONPlaceholder) respondeu 200 OK sem esquema MouseProfile:
+                // não devolvemos presets duplicados para não colidir com os perfis locais.
+                emptyList()
             }
-        } catch (e: Exception) {
-            Log.e(TAG, "Falha no GET /profiles", e)
-            Result.failure(e)
         }
     }
 
     /**
-     * POST: Cria um novo perfil na nuvem com validação
+     * POST: Cria um novo perfil na nuvem
      */
-    suspend fun createProfile(profile: MouseProfile): Result<MouseProfile> = withContext(Dispatchers.IO) {
-        try {
-            val url = URL("$baseUrl/posts")
-            val conn = (url.openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                doOutput = true
-                connectTimeout = 6000
-                readTimeout = 6000
-                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
-                setRequestProperty("Accept", "application/json")
+    suspend fun createProfile(profile: MouseProfile): Result<MouseProfile> {
+        val path = resourcePath()
+        return executeRequest("POST", "$baseUrl/$path", gson.toJson(profile)).map { response ->
+            val createdId = try {
+                val map = gson.fromJson<Map<String, Any>>(response, Map::class.java)
+                map?.get("id")?.toString()?.takeIf { it.isNotBlank() } ?: profile.id
+            } catch (_: Exception) {
+                profile.id
             }
-
-            val jsonBody = gson.toJson(profile)
-            val writer = OutputStreamWriter(conn.outputStream)
-            writer.write(jsonBody)
-            writer.flush()
-            writer.close()
-
-            val responseCode = conn.responseCode
-            if (responseCode in 200..299) {
-                val reader = BufferedReader(InputStreamReader(conn.inputStream))
-                val response = reader.readText()
-                reader.close()
-                conn.disconnect()
-
-                val createdId = try {
-                    val map = gson.fromJson<Map<String, Any>>(response, Map::class.java)
-                    map["id"]?.toString() ?: System.currentTimeMillis().toString()
-                } catch (e: Exception) {
-                    System.currentTimeMillis().toString()
-                }
-                
-                Result.success(profile.copy(id = createdId))
-            } else {
-                conn.disconnect()
-                Result.failure(Exception("Erro HTTP $responseCode ao criar perfil"))
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "Falha no POST /profiles", e)
-            Result.failure(e)
+            profile.copy(id = createdId)
         }
     }
 
     /**
      * PUT: Atualiza um perfil existente na nuvem
      */
-    suspend fun updateProfile(profile: MouseProfile): Result<MouseProfile> = withContext(Dispatchers.IO) {
-        try {
-            // Em APIs REST usamos id numérico ou string
-            val numericId = profile.id.filter { it.isDigit() }.ifEmpty { "1" }
-            val url = URL("$baseUrl/posts/$numericId")
-            val conn = (url.openConnection() as HttpURLConnection).apply {
-                requestMethod = "PUT"
-                doOutput = true
-                connectTimeout = 6000
-                readTimeout = 6000
-                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
-                setRequestProperty("Accept", "application/json")
-            }
-
-            val jsonBody = gson.toJson(profile)
-            val writer = OutputStreamWriter(conn.outputStream)
-            writer.write(jsonBody)
-            writer.flush()
-            writer.close()
-
-            val responseCode = conn.responseCode
-            if (responseCode in 200..299) {
-                conn.disconnect()
-                Result.success(profile)
-            } else {
-                conn.disconnect()
-                Result.failure(Exception("Erro HTTP $responseCode ao atualizar perfil"))
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "Falha no PUT /profiles/${profile.id}", e)
-            Result.failure(e)
+    suspend fun updateProfile(profile: MouseProfile): Result<MouseProfile> {
+        val path = resourcePath()
+        val remoteId = resolveRemoteId(profile.id)
+        return executeRequest("PUT", "$baseUrl/$path/$remoteId", gson.toJson(profile)).map {
+            profile
         }
     }
 
     /**
      * DELETE: Remove um perfil da nuvem
      */
-    suspend fun deleteProfile(profileId: String): Result<Boolean> = withContext(Dispatchers.IO) {
-        try {
-            val numericId = profileId.filter { it.isDigit() }.ifEmpty { "1" }
-            val url = URL("$baseUrl/posts/$numericId")
-            val conn = (url.openConnection() as HttpURLConnection).apply {
-                requestMethod = "DELETE"
-                connectTimeout = 6000
-                readTimeout = 6000
-                setRequestProperty("Accept", "application/json")
-            }
-
-            val responseCode = conn.responseCode
-            conn.disconnect()
-            if (responseCode in 200..299) {
-                Result.success(true)
-            } else {
-                Result.failure(Exception("Erro HTTP $responseCode ao eliminar perfil"))
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "Falha no DELETE /profiles/$profileId", e)
-            Result.failure(e)
-        }
+    suspend fun deleteProfile(profileId: String): Result<Boolean> {
+        val path = resourcePath()
+        val remoteId = resolveRemoteId(profileId)
+        return executeRequest("DELETE", "$baseUrl/$path/$remoteId").map { true }
     }
 
     companion object {
         private const val TAG = "ProfilesApiClient"
+        private const val TIMEOUT_MS = 6000
+        const val DEFAULT_BASE_URL = "https://jsonplaceholder.typicode.com"
     }
 }

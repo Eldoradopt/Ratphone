@@ -41,7 +41,9 @@ class AirMouseServer:
 
         self.tcp_sock = None
         self.udp_sock = None
+        self.bt_sock = None
         self.client_sock = None
+        self.bt_client_sock = None
         self.connected_client = None
 
         # Telemetry & Metrics
@@ -59,6 +61,7 @@ class AirMouseServer:
         # Threads
         self.tcp_thread = None
         self.udp_thread = None
+        self.bt_thread = None
         self.metrics_thread = None
 
     def log(self, message: str):
@@ -139,11 +142,15 @@ class AirMouseServer:
         self.udp_thread = threading.Thread(target=self._run_udp_server, daemon=True, name="UDPMotionServer")
         self.udp_thread.start()
 
-        # 3. Start Telemetry Thread
+        # 3. Start Bluetooth RFCOMM Server (optional)
+        self.bt_thread = threading.Thread(target=self._run_bluetooth_server, daemon=True, name="BluetoothRFCOMMServer")
+        self.bt_thread.start()
+
+        # 4. Start Telemetry Thread
         self.metrics_thread = threading.Thread(target=self._run_metrics_loop, daemon=True, name="MetricsLoop")
         self.metrics_thread.start()
 
-        # 4. Run TCP Server
+        # 5. Run TCP Server
         self._run_tcp_server()
 
     def _run_udp_server(self):
@@ -173,6 +180,50 @@ class AirMouseServer:
             except Exception:
                 if not self.running:
                     break
+
+    def _run_bluetooth_server(self):
+        """Optional Bluetooth RFCOMM server (Channel 1 / SPP)"""
+        if not hasattr(socket, "AF_BLUETOOTH") or not hasattr(socket, "BTPROTO_RFCOMM"):
+            self.log("ℹ️ Bluetooth RFCOMM não suportado nesta versão de Python.")
+            return
+
+        try:
+            self.bt_sock = socket.socket(socket.AF_BLUETOOTH, socket.SOCK_STREAM, socket.BTPROTO_RFCOMM)
+            bind_addr = getattr(socket, "BDADDR_ANY", "00:00:00:00:00:00")
+            self.bt_sock.bind((bind_addr, 1))
+            self.bt_sock.listen(1)
+            self.bt_sock.settimeout(1.0)
+            self.log("✓ Bluetooth RFCOMM ativo (Canal 1) - Aguardando emparelhamento/ligação...")
+
+            while self.running:
+                try:
+                    bt_client, bt_info = self.bt_sock.accept()
+                    self.bt_client_sock = bt_client
+                    bt_addr = bt_info[0] if isinstance(bt_info, tuple) and bt_info else str(bt_info)
+                    self.log(f"✓ Cliente Bluetooth conectado: {bt_addr}")
+
+                    if self.on_client_connect_cb:
+                        try:
+                            self.on_client_connect_cb(f"BT ({bt_addr})", 1)
+                        except Exception:
+                            pass
+
+                    self._handle_tcp_client(bt_client, (f"BT:{bt_addr}", 1))
+                except socket.timeout:
+                    continue
+                except Exception as e:
+                    if self.running:
+                        self.log(f"Aviso Bluetooth accept: {e}")
+                    break
+        except Exception as e:
+            self.log(f"ℹ️ Bluetooth RFCOMM indisponível neste PC: {e}")
+        finally:
+            if self.bt_sock:
+                try:
+                    self.bt_sock.close()
+                except Exception:
+                    pass
+                self.bt_sock = None
 
     def _run_tcp_server(self):
         """TCP server for reliable commands and backward compatibility"""
@@ -473,6 +524,20 @@ class AirMouseServer:
             except Exception:
                 pass
             self.tcp_sock = None
+
+        if self.bt_client_sock:
+            try:
+                self.bt_client_sock.close()
+            except Exception:
+                pass
+            self.bt_client_sock = None
+
+        if self.bt_sock:
+            try:
+                self.bt_sock.close()
+            except Exception:
+                pass
+            self.bt_sock = None
 
         if self.udp_sock:
             try:

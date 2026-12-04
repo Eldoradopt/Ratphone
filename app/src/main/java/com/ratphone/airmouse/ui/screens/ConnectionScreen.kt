@@ -3,8 +3,10 @@ package com.ratphone.airmouse.ui.screens
 import android.Manifest
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -24,10 +26,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
+import com.ratphone.airmouse.BluetoothManager
 import com.ratphone.airmouse.NetworkManager
 import com.ratphone.airmouse.R
+import kotlinx.coroutines.launch
+
+private enum class ConnectionMode {
+    WIFI,
+    BLUETOOTH
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -40,13 +50,61 @@ fun ConnectionScreen(
     connectionState: NetworkManager.ConnectionState = NetworkManager.ConnectionState.Disconnected,
     onConnect: () -> Unit,
     onDisconnect: () -> Unit = {},
-    @Suppress("UNUSED_PARAMETER")
-    onDiscoverPc: suspend () -> Pair<String, Int>? = { null }
+    bluetoothManager: BluetoothManager? = null
 ) {
     val scrollState = rememberScrollState()
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
+    val coroutineScope = rememberCoroutineScope()
     var scanStatus by remember { mutableStateOf<String?>(null) }
+    var connectionMode by remember { mutableStateOf(ConnectionMode.WIFI) }
+
+    val btPairedDevices by bluetoothManager?.pairedDevices?.collectAsStateWithLifecycle()
+        ?: remember { mutableStateOf(emptyList()) }
+    val btDiscoveredDevices by bluetoothManager?.discoveredDevices?.collectAsStateWithLifecycle()
+        ?: remember { mutableStateOf(emptyList()) }
+    val btIsScanning by bluetoothManager?.isScanning?.collectAsStateWithLifecycle()
+        ?: remember { mutableStateOf(false) }
+    val btState by bluetoothManager?.connectionState?.collectAsStateWithLifecycle()
+        ?: remember { mutableStateOf<BluetoothManager.ConnectionState>(BluetoothManager.ConnectionState.Disconnected) }
+    var btPermissionMessage by remember { mutableStateOf<String?>(null) }
+
+    val requiredBtPermissions = remember {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            arrayOf(
+                Manifest.permission.BLUETOOTH_CONNECT,
+                Manifest.permission.BLUETOOTH_SCAN
+            )
+        } else {
+            arrayOf(
+                Manifest.permission.BLUETOOTH,
+                Manifest.permission.BLUETOOTH_ADMIN
+            )
+        }
+    }
+
+    val btPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        val allGranted = grants.values.all { it }
+        if (allGranted) {
+            btPermissionMessage = null
+            bluetoothManager?.getPairedDevices()
+        } else {
+            btPermissionMessage = "Permissões Bluetooth necessárias para listar e ligar ao PC."
+        }
+    }
+
+    LaunchedEffect(connectionMode) {
+        if (connectionMode == ConnectionMode.BLUETOOTH && bluetoothManager != null) {
+            if (bluetoothManager.checkConnectPermission()) {
+                btPermissionMessage = null
+                bluetoothManager.getPairedDevices()
+            } else {
+                btPermissionLauncher.launch(requiredBtPermissions)
+            }
+        }
+    }
 
     val qrLauncher = rememberLauncherForActivityResult(ScanContract()) { result ->
         val raw = result.contents?.trim()
@@ -148,14 +206,41 @@ fun ConnectionScreen(
                 Spacer(modifier = Modifier.height(4.dp))
 
                 Text(
-                    text = if (isConnected) "TCP Socket Ativo • Porta $serverPort" else "Insira os dados do servidor do PC abaixo",
+                    text = if (isConnected) {
+                        if (btState is BluetoothManager.ConnectionState.Connected) "Bluetooth RFCOMM Ativo"
+                        else "TCP Socket Ativo • Porta $serverPort"
+                    } else {
+                        "Escolha Wi-Fi ou Bluetooth para ligar ao PC"
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = if (isConnected) Color(0xFFC8E6C9) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
                 )
             }
         }
 
-        // 2. Formulário de Configuração do Servidor
+        // Seletor de Método de Ligação (Wi-Fi vs Bluetooth)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            FilterChip(
+                selected = connectionMode == ConnectionMode.WIFI,
+                onClick = { connectionMode = ConnectionMode.WIFI },
+                label = { Text("Wi-Fi (IP / QR)", fontWeight = FontWeight.SemiBold) },
+                leadingIcon = { Icon(Icons.Default.Wifi, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                modifier = Modifier.weight(1f)
+            )
+            FilterChip(
+                selected = connectionMode == ConnectionMode.BLUETOOTH,
+                onClick = { connectionMode = ConnectionMode.BLUETOOTH },
+                label = { Text("Bluetooth", fontWeight = FontWeight.SemiBold) },
+                leadingIcon = { Icon(Icons.Default.Bluetooth, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        if (connectionMode == ConnectionMode.WIFI) {
+        // 2. Formulário de Configuração do Servidor Wi-Fi
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(20.dp),
@@ -243,6 +328,171 @@ fun ConnectionScreen(
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold
                     )
+                }
+            }
+        }
+        } else {
+            // 2B. Ligação por Bluetooth (RFCOMM / SPP)
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Default.Bluetooth,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Ligação Bluetooth",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+
+                        if (btState is BluetoothManager.ConnectionState.Connected) {
+                            TextButton(onClick = { bluetoothManager?.disconnect() }) {
+                                Text("Desligar", color = Color(0xFFD32F2F), fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+
+                    if (bluetoothManager == null || !bluetoothManager.isBluetoothAvailable()) {
+                        Text(
+                            text = "Bluetooth não disponível neste dispositivo.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    } else if (!bluetoothManager.isBluetoothEnabled()) {
+                        Text(
+                            text = "Ative o Bluetooth do telemóvel para ligar ao PC.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    } else {
+                        btPermissionMessage?.let { msg ->
+                            Text(
+                                text = msg,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+
+                        if (btState is BluetoothManager.ConnectionState.Error) {
+                            Text(
+                                text = (btState as BluetoothManager.ConnectionState.Error).message,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    if (bluetoothManager.checkConnectPermission()) {
+                                        btPermissionMessage = null
+                                        bluetoothManager.getPairedDevices()
+                                    } else {
+                                        btPermissionLauncher.launch(requiredBtPermissions)
+                                    }
+                                },
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Atualizar", fontSize = 13.sp)
+                            }
+
+                            Button(
+                                onClick = {
+                                    if (bluetoothManager.checkScanPermission()) {
+                                        btPermissionMessage = null
+                                        if (btIsScanning) bluetoothManager.stopDiscovery()
+                                        else bluetoothManager.startDiscovery()
+                                    } else {
+                                        btPermissionLauncher.launch(requiredBtPermissions)
+                                    }
+                                },
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (btIsScanning) Icons.Default.Stop else Icons.Default.BluetoothSearching,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(if (btIsScanning) "Parar" else "Procurar", fontSize = 13.sp)
+                            }
+                        }
+
+                        val allDevices = remember(btPairedDevices, btDiscoveredDevices) {
+                            (btPairedDevices + btDiscoveredDevices).distinctBy { it.address }
+                        }
+
+                        if (allDevices.isEmpty()) {
+                            Text(
+                                text = "Nenhum PC encontrado. Emparelhe o PC nas definições Bluetooth do Android ou toque em Procurar.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        } else {
+                            allDevices.forEach { device ->
+                                val isConnecting = btState is BluetoothManager.ConnectionState.Connecting
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable(enabled = !isConnecting) {
+                                            coroutineScope.launch {
+                                                bluetoothManager.connectToDevice(device.address)
+                                            }
+                                        }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = device.name,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                            Text(
+                                                text = device.address,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        Icon(
+                                            imageVector = Icons.Default.ChevronRight,
+                                            contentDescription = "Ligar",
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
