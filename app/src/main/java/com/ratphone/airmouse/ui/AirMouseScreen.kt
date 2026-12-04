@@ -157,13 +157,6 @@ fun AirMouseScreen(viewModel: AirMouseViewModel) {
                                 fontWeight = FontWeight.ExtraBold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
-                            if (!isLandscape) {
-                                Text(
-                                    text = "Rato Aéreo & Táctil",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-                                )
-                            }
                         }
                     }
 
@@ -335,21 +328,6 @@ fun AirMouseScreen(viewModel: AirMouseViewModel) {
                                 modifier = Modifier.size(20.dp)
                             )
                         }
-
-                        // Theme Toggle Icon
-                        IconButton(
-                            onClick = {
-                                viewModel.setTheme(if (theme == "light") "dark" else "light")
-                            },
-                            modifier = Modifier.size(36.dp)
-                        ) {
-                            Icon(
-                                imageVector = if (theme == "light") Icons.Default.DarkMode else Icons.Default.LightMode,
-                                contentDescription = "Alternar Tema",
-                                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
                     }
                 }
             }
@@ -393,10 +371,14 @@ fun AirMouseScreen(viewModel: AirMouseViewModel) {
         ) {
             // Helper: ligar e guardar credenciais
             val doConnect: () -> Unit = {
-                if (serverIp.isNotBlank()) {
-                    viewModel.saveServerCredentials(serverIp, serverPort)
+                val cleanIp = serverIp.trim()
+                val cleanPort = serverPort.trim()
+                if (cleanIp.isNotBlank()) {
+                    serverIp = cleanIp
+                    serverPort = cleanPort
+                    viewModel.saveServerCredentials(cleanIp, cleanPort)
                     coroutineScope.launch {
-                        networkManager?.connectToServer(serverIp, serverPort.toIntOrNull() ?: 5000)
+                        networkManager?.connectToServer(cleanIp, cleanPort.toIntOrNull() ?: 5000)
                     }
                 }
             }

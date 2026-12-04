@@ -122,10 +122,11 @@ fun ConnectionScreen(
         }
     }
 
+    val qrPrompt = stringResource(R.string.conn_qr_prompt)
     val startQrScan = {
         val options = ScanOptions().apply {
             setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-            setPrompt("Aponte para o QR Code no servidor Ratphone do PC")
+            setPrompt(qrPrompt)
             setBeepEnabled(false)
             setOrientationLocked(false)
         }
@@ -196,24 +197,34 @@ fun ConnectionScreen(
                             stringResource(R.string.connected, connectionState.host)
                         is NetworkManager.ConnectionState.Connecting ->
                             stringResource(R.string.connecting)
+                        is NetworkManager.ConnectionState.Error ->
+                            stringResource(R.string.error)
                         else -> stringResource(R.string.disconnected)
                     },
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    color = if (isConnected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+                    color = if (isConnected) Color.White
+                    else if (connectionState is NetworkManager.ConnectionState.Error) MaterialTheme.colorScheme.error
+                    else MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
                 Spacer(modifier = Modifier.height(4.dp))
 
                 Text(
-                    text = if (isConnected) {
-                        if (btState is BluetoothManager.ConnectionState.Connected) "Bluetooth RFCOMM Ativo"
-                        else "TCP Socket Ativo • Porta $serverPort"
-                    } else {
-                        "Escolha Wi-Fi ou Bluetooth para ligar ao PC"
+                    text = when {
+                        isConnected && btState is BluetoothManager.ConnectionState.Connected ->
+                            stringResource(R.string.conn_bt_active)
+                        isConnected ->
+                            stringResource(R.string.conn_tcp_active, serverPort)
+                        connectionState is NetworkManager.ConnectionState.Error ->
+                            connectionState.message
+                        else ->
+                            stringResource(R.string.conn_choose_method)
                     },
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (isConnected) Color(0xFFC8E6C9) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                    color = if (isConnected) Color(0xFFC8E6C9)
+                    else if (connectionState is NetworkManager.ConnectionState.Error) MaterialTheme.colorScheme.error
+                    else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
                 )
             }
         }
@@ -226,14 +237,14 @@ fun ConnectionScreen(
             FilterChip(
                 selected = connectionMode == ConnectionMode.WIFI,
                 onClick = { connectionMode = ConnectionMode.WIFI },
-                label = { Text("Wi-Fi (IP / QR)", fontWeight = FontWeight.SemiBold) },
+                label = { Text(stringResource(R.string.conn_wifi_tab), fontWeight = FontWeight.SemiBold) },
                 leadingIcon = { Icon(Icons.Default.Wifi, contentDescription = null, modifier = Modifier.size(18.dp)) },
                 modifier = Modifier.weight(1f)
             )
             FilterChip(
                 selected = connectionMode == ConnectionMode.BLUETOOTH,
                 onClick = { connectionMode = ConnectionMode.BLUETOOTH },
-                label = { Text("Bluetooth", fontWeight = FontWeight.SemiBold) },
+                label = { Text(stringResource(R.string.conn_bt_tab), fontWeight = FontWeight.SemiBold) },
                 leadingIcon = { Icon(Icons.Default.Bluetooth, contentDescription = null, modifier = Modifier.size(18.dp)) },
                 modifier = Modifier.weight(1f)
             )
@@ -259,7 +270,7 @@ fun ConnectionScreen(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "Configuração do Servidor",
+                        text = stringResource(R.string.server_config),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
@@ -268,8 +279,8 @@ fun ConnectionScreen(
                 OutlinedTextField(
                     value = serverIp,
                     onValueChange = onServerIpChange,
-                    label = { Text("Endereço IP") },
-                    placeholder = { Text("Ex: 192.168.1.100") },
+                    label = { Text(stringResource(R.string.ip_address)) },
+                    placeholder = { Text(stringResource(R.string.ip_placeholder)) },
                     leadingIcon = {
                         Icon(Icons.Default.Lan, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                     },
@@ -277,7 +288,7 @@ fun ConnectionScreen(
                         IconButton(onClick = launchQrScanner) {
                             Icon(
                                 imageVector = Icons.Default.QrCodeScanner,
-                                contentDescription = "Ler QR Code",
+                                contentDescription = "QR Code",
                                 tint = MaterialTheme.colorScheme.primary
                             )
                         }
@@ -290,7 +301,7 @@ fun ConnectionScreen(
                 OutlinedTextField(
                     value = serverPort,
                     onValueChange = onServerPortChange,
-                    label = { Text("Porta") },
+                    label = { Text(stringResource(R.string.port)) },
                     leadingIcon = {
                         Icon(Icons.Default.Numbers, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                     },
@@ -356,7 +367,7 @@ fun ConnectionScreen(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "Ligação Bluetooth",
+                                text = stringResource(R.string.conn_bt_title),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
@@ -364,20 +375,20 @@ fun ConnectionScreen(
 
                         if (btState is BluetoothManager.ConnectionState.Connected) {
                             TextButton(onClick = { bluetoothManager?.disconnect() }) {
-                                Text("Desligar", color = Color(0xFFD32F2F), fontWeight = FontWeight.Bold)
+                                Text(stringResource(R.string.conn_bt_disconnect), color = Color(0xFFD32F2F), fontWeight = FontWeight.Bold)
                             }
                         }
                     }
 
                     if (bluetoothManager == null || !bluetoothManager.isBluetoothAvailable()) {
                         Text(
-                            text = "Bluetooth não disponível neste dispositivo.",
+                            text = stringResource(R.string.conn_bt_unavailable),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.error
                         )
                     } else if (!bluetoothManager.isBluetoothEnabled()) {
                         Text(
-                            text = "Ative o Bluetooth do telemóvel para ligar ao PC.",
+                            text = stringResource(R.string.conn_bt_disabled),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.error
                         )
@@ -416,7 +427,7 @@ fun ConnectionScreen(
                             ) {
                                 Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Atualizar", fontSize = 13.sp)
+                                Text(stringResource(R.string.conn_bt_refresh), fontSize = 13.sp)
                             }
 
                             Button(
@@ -438,7 +449,10 @@ fun ConnectionScreen(
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text(if (btIsScanning) "Parar" else "Procurar", fontSize = 13.sp)
+                                Text(
+                                    if (btIsScanning) stringResource(R.string.conn_bt_stop) else stringResource(R.string.conn_bt_scan),
+                                    fontSize = 13.sp
+                                )
                             }
                         }
 
@@ -448,7 +462,7 @@ fun ConnectionScreen(
 
                         if (allDevices.isEmpty()) {
                             Text(
-                                text = "Nenhum PC encontrado. Emparelhe o PC nas definições Bluetooth do Android ou toque em Procurar.",
+                                text = stringResource(R.string.conn_bt_empty),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -508,17 +522,17 @@ fun ConnectionScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
-                    text = "Como Conectar",
+                    text = stringResource(R.string.how_to_connect),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary
                 )
 
                 val steps = listOf(
-                    "1" to "Transfira o RatphoneServer.exe no PC (botão abaixo)",
-                    "2" to "Execute o servidor no Windows e permita na Firewall",
-                    "3" to "Ligue o telemóvel e o PC à mesma rede Wi-Fi",
-                    "4" to "Leia o QR Code com o ícone no campo IP e Conecte"
+                    "1" to stringResource(R.string.conn_step_1),
+                    "2" to stringResource(R.string.conn_step_2),
+                    "3" to stringResource(R.string.conn_step_3),
+                    "4" to stringResource(R.string.conn_step_4)
                 )
 
                 steps.forEach { (num, text) ->
@@ -564,7 +578,7 @@ fun ConnectionScreen(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "Transferir RatphoneServer.exe (PC)",
+                        text = stringResource(R.string.conn_download_server),
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold
                     )

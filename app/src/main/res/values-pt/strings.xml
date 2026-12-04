@@ -67,4 +67,23 @@
     <string name="drag_phone_desk">Arraste o telemóvel na mesa ou mova no ar</string>
     <string name="point_phone_screen">Aponte o telemóvel para o ecrã</string>
     <string name="laser_requires_pc">Requer conexão ao PC</string>
+    <string name="conn_tcp_active">TCP Socket Ativo • Porta %s</string>
+    <string name="conn_bt_active">Bluetooth RFCOMM Ativo</string>
+    <string name="conn_choose_method">Escolha Wi-Fi ou Bluetooth para ligar ao PC</string>
+    <string name="conn_wifi_tab">Wi-Fi (IP / QR)</string>
+    <string name="conn_bt_tab">Bluetooth</string>
+    <string name="conn_step_1">Transfira o RatphoneServer.exe no PC (botão abaixo)</string>
+    <string name="conn_step_2">Execute o servidor no Windows e permita na Firewall</string>
+    <string name="conn_step_3">Ligue o telemóvel e o PC à mesma rede Wi-Fi</string>
+    <string name="conn_step_4">Leia o QR Code com o ícone no campo IP e Conecte</string>
+    <string name="conn_download_server">Transferir RatphoneServer.exe (PC)</string>
+    <string name="conn_bt_title">Ligação Bluetooth</string>
+    <string name="conn_bt_refresh">Atualizar</string>
+    <string name="conn_bt_scan">Procurar</string>
+    <string name="conn_bt_stop">Parar</string>
+    <string name="conn_bt_disconnect">Desligar</string>
+    <string name="conn_bt_unavailable">Bluetooth não disponível neste dispositivo.</string>
+    <string name="conn_bt_disabled">Ative o Bluetooth do telemóvel para ligar ao PC.</string>
+    <string name="conn_bt_empty">Nenhum PC encontrado. Emparelhe o PC nas definições Bluetooth do Android ou toque em Procurar.</string>
+    <string name="conn_qr_prompt">Aponte para o QR Code no servidor Ratphone do PC</string>
 </resources>

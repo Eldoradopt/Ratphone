@@ -67,4 +67,23 @@
     <string name="drag_phone_desk">Drag phone on desk or move in air</string>
     <string name="point_phone_screen">Point phone at screen</string>
     <string name="laser_requires_pc">Requires PC connection</string>
+    <string name="conn_tcp_active">TCP Socket Active • Port %s</string>
+    <string name="conn_bt_active">Bluetooth RFCOMM Active</string>
+    <string name="conn_choose_method">Choose Wi-Fi or Bluetooth to connect to PC</string>
+    <string name="conn_wifi_tab">Wi-Fi (IP / QR)</string>
+    <string name="conn_bt_tab">Bluetooth</string>
+    <string name="conn_step_1">Download RatphoneServer.exe on your PC (button below)</string>
+    <string name="conn_step_2">Run the server on Windows and allow it in the Firewall</string>
+    <string name="conn_step_3">Connect your phone and PC to the same Wi-Fi network</string>
+    <string name="conn_step_4">Scan the QR Code with the icon in the IP field and Connect</string>
+    <string name="conn_download_server">Download RatphoneServer.exe (PC)</string>
+    <string name="conn_bt_title">Bluetooth Connection</string>
+    <string name="conn_bt_refresh">Refresh</string>
+    <string name="conn_bt_scan">Scan</string>
+    <string name="conn_bt_stop">Stop</string>
+    <string name="conn_bt_disconnect">Disconnect</string>
+    <string name="conn_bt_unavailable">Bluetooth is not available on this device.</string>
+    <string name="conn_bt_disabled">Enable Bluetooth on your phone to connect to your PC.</string>
+    <string name="conn_bt_empty">No PC found. Pair your PC in Android Bluetooth settings or tap Scan.</string>
+    <string name="conn_qr_prompt">Point at the QR Code on the Ratphone PC server</string>
 </resources>

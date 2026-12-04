@@ -57,4 +57,23 @@
     <string name="how_to_connect_steps">1. Ejecute el servidor en el PC\n2. El servidor mostrará la dirección IP\n3. Ingrese la IP arriba\n4. Haga clic en Conectar</string>
     <string name="touchpad_hint">Toque = Clic • Mantener = Derecho</string>
     <string name="swipe_to_scroll">Deslizar para Desplazar</string>
+    <string name="conn_tcp_active">Socket TCP Activo • Puerto %s</string>
+    <string name="conn_bt_active">Bluetooth RFCOMM Activo</string>
+    <string name="conn_choose_method">Elige Wi-Fi o Bluetooth para conectar al PC</string>
+    <string name="conn_wifi_tab">Wi-Fi (IP / QR)</string>
+    <string name="conn_bt_tab">Bluetooth</string>
+    <string name="conn_step_1">Descarga RatphoneServer.exe en tu PC (botón abajo)</string>
+    <string name="conn_step_2">Ejecuta el servidor en Windows y permítelo en el Firewall</string>
+    <string name="conn_step_3">Conecta tu móvil y PC a la misma red Wi-Fi</string>
+    <string name="conn_step_4">Escanea el código QR con el icono en el campo IP y Conecta</string>
+    <string name="conn_download_server">Descargar RatphoneServer.exe (PC)</string>
+    <string name="conn_bt_title">Conexión Bluetooth</string>
+    <string name="conn_bt_refresh">Actualizar</string>
+    <string name="conn_bt_scan">Buscar</string>
+    <string name="conn_bt_stop">Detener</string>
+    <string name="conn_bt_disconnect">Desconectar</string>
+    <string name="conn_bt_unavailable">Bluetooth no disponible en este dispositivo.</string>
+    <string name="conn_bt_disabled">Activa el Bluetooth del móvil para conectar al PC.</string>
+    <string name="conn_bt_empty">No se encontró ningún PC. Empareja el PC en los ajustes Bluetooth de Android o pulsa Buscar.</string>
+    <string name="conn_qr_prompt">Apunta al código QR en el servidor Ratphone del PC</string>
 </resources>
